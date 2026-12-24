@@ -1,0 +1,186 @@
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './constants.js';
+import { validDay } from './utils.js';
+import { checkSettings, object, validHost } from './validation.js';
+export const DAY_PREFIX = 'day:';
+export const dayKey = key => DAY_PREFIX + key;
+export function createEmptyDay() {
+  return {
+    totalMs: 0,
+    totalSessions: 0,
+    hours: new Array(24).fill(0),
+    sites: {},
+    categories: {}
+  };
+}
+
+export function createDefaultDiagnostics() {
+  return {
+    lastHeartbeatAt: 0,
+    lastEventAt: 0,
+    lastGapCappedAt: 0,
+    lastGapCappedMs: 0,
+    totalCheckpoints: 0,
+    errors: []
+  };
+}
+
+export function createDefaultState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      excludedDomains: []
+    },
+    categories: DEFAULT_CATEGORIES.map(c => ({
+      ...c
+    })),
+    domainCategories: {},
+    domainMeta: {},
+    days: {},
+    recentSessions: [],
+    limits: [],
+    snoozes: {},
+    notifiedToday: {},
+    activeSession: null,
+    resume: {},
+    diagnostics: createDefaultDiagnostics()
+  };
+}
+
+// Present one logical model to views. A cold migration can still read the v1 monolithic map.
+export function normalizeState(raw) {
+  const state = createDefaultState();
+  if (raw.schemaVersion > SCHEMA_VERSION) throw new Error('This data needs a newer version of SitePulse.');
+  if (object(raw.settings)) state.settings = checkSettings(raw.settings);
+  if (Array.isArray(raw.categories) && raw.categories.length) state.categories = raw.categories.filter(c => object(c) && c.id && typeof c.name === 'string');
+  if (!state.categories.some(c => c.id === 'uncategorized')) state.categories.push({
+    ...DEFAULT_CATEGORIES.at(-1)
+  });
+  for (const name of ['domainCategories', 'snoozes', 'notifiedToday', 'resume']) {
+    if (object(raw[name])) state[name] = raw[name];
+  }
+  state.days = object(raw.days) ? {
+    ...raw.days
+  } : {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key.startsWith(DAY_PREFIX) && object(value) && validDay(key.slice(DAY_PREFIX.length))) {
+      state.days[key.slice(DAY_PREFIX.length)] = value;
+    }
+  }
+  if (Array.isArray(raw.recentSessions)) state.recentSessions = raw.recentSessions.filter(r => object(r) && validHost(r.domain));
+  if (Array.isArray(raw.limits)) state.limits = raw.limits.filter(l => object(l) && l.id && l.target);
+  if (object(raw.activeSession) && validHost(raw.activeSession.domain) && Number.isFinite(raw.activeSession.lastCheckpointTime)) {
+    const {
+      url,
+      ...session
+    } = raw.activeSession;
+    state.activeSession = session;
+  }
+  if (object(raw.diagnostics)) Object.assign(state.diagnostics, raw.diagnostics);
+  if (!Array.isArray(state.diagnostics.errors)) state.diagnostics.errors = [];
+  return state;
+}
+
+export async function getState() {
+  return normalizeState(await chrome.storage.local.get(null));
+}
+
+export async function getDayState(keys) {
+  const fields = ['schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
+  const raw = await chrome.storage.local.get([...fields, ...keys.map(dayKey)]);
+  if (raw.schemaVersion !== SCHEMA_VERSION) return getState();
+  return normalizeState(raw);
+}
+
+export async function exportAllData() {
+  const {
+    settings,
+    categories,
+    domainCategories,
+    days,
+    recentSessions,
+    limits
+  } = await getState();
+  return {
+    app: 'SitePulse',
+    exportedAt: new Date().toISOString(),
+    schemaVersion: SCHEMA_VERSION,
+    settings,
+    categories,
+    domainCategories,
+    days,
+    recentSessions,
+    limits
+  };
+}
+
+export function onStorageChanged(callback) {
+  const listener = (changes, area) => {
+    if (area === 'local') callback(changes);
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
+
+export async function sendBgMessage(message) {
+  try {
+    return (await chrome.runtime.sendMessage(message)) ?? {
+      ok: false,
+      error: 'Tracking engine did not respond.'
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Tracking engine unavailable. Reload SitePulse and retry.'
+    };
+  }
+}
+
+// Every UI writer goes through the service worker. Never race a heartbeat with a page-local lock.
+async function change(type, fields = {}) {
+  const result = await sendBgMessage({
+    type,
+    ...fields
+  });
+  if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
+  return result;
+}
+export const updateSettings = patch => change('SETTINGS', {
+  patch
+});
+export const setExclusion = (domain, enabled) => change('EXCLUSION', {
+  domain,
+  enabled
+});
+export const upsertCategory = (category, editing) => change('CATEGORY', {
+  category,
+  editing
+});
+export const deleteCategory = id => change('DELETE_CATEGORY', {
+  id
+});
+export const setDomainCategory = (domain, categoryId) => change('ASSIGN', {
+  domain,
+  categoryId
+});
+export const resetDomainCategories = () => change('RESET_ASSIGNMENTS');
+export const upsertLimit = (limit, editing = false) => change('LIMIT', {
+  limit,
+  editing
+});
+export const toggleLimit = (id, enabled) => change('ENABLE_LIMIT', {
+  id,
+  enabled
+});
+export const deleteLimit = id => change('DELETE_LIMIT', {
+  id
+});
+export const importAllData = (payload, mode = 'merge') => change('RESTORE', {
+  payload,
+  mode
+});
+export const forgetSite = domain => change('FORGET_SITE', {
+  domain
+});
+export const clearUsageData = () => change('CLEAR_HISTORY');
+export const clearAllData = () => change('RESET_ALL');

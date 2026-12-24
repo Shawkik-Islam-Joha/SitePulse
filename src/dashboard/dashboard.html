@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SitePulse · Dashboard</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <link rel="stylesheet" href="../styles/components.css" />
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-header">
+        <a href="#overview" class="sidebar-brand">
+          <span id="sidebarBrandMark"></span>
+          <span class="sidebar-brand-name">SitePulse</span>
+        </a>
+        <button
+          id="sidebarTrackingToggle"
+          class="m3-switch m3-switch-sm"
+          role="switch"
+          aria-checked="true"
+          aria-label="Toggle website tracking"
+          title="Pause or resume website tracking"
+        >
+          <span class="m3-switch-thumb"></span>
+        </button>
+      </div>
+
+      <button id="recapPromoBtn" class="recap-promo" type="button">
+        <span class="recap-promo-icon" id="recapPromoIcon"></span>
+        <span class="recap-promo-text">
+          <strong id="recapPromoTitle">Check out your recap</strong>
+          <span id="recapPromoSub">Local insights &amp; trends</span>
+        </span>
+      </button>
+
+      <nav id="sidebarNav" class="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebarLiveStatus" class="sidebar-live-pill"></div>
+        <button id="sidebarSettingsBtn" class="m3-nav-item" type="button"></button>
+      </div>
+    </aside>
+
+    <main id="viewContainer" class="main-content" tabindex="-1"></main>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="snackbarContainer" class="snackbar-container" aria-live="polite"></div>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>

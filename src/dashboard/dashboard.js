@@ -1,0 +1,365 @@
+import { createBrandMark, createIcon } from '../shared/icons.js';
+import { getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
+import { applyTheme, getActiveScheme } from '../shared/theme.js';
+import { disposeCharts } from '../shared/charts.js';
+import { clearEl, el, getFriendlyName, installErrorFeedback, showFailure, getDayKey } from '../shared/utils.js';
+import { renderCategoriesView } from './views/categories.js';
+import { renderDiagnosticsView } from './views/diagnostics.js';
+import { renderLimitsView } from './views/limits.js';
+import { renderOverviewView } from './views/overview.js';
+import { renderRecapView } from './views/recap.js';
+import { renderSettingsView } from './views/settings.js';
+
+const NAV_ITEMS = [
+  { id: 'overview', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'limits', label: 'Usage Limits', icon: 'speed' },
+  { id: 'categories', label: 'Categories', icon: 'category' },
+  { id: 'recap', label: 'Recap', icon: 'sparkles' },
+  { id: 'diagnostics', label: 'Fix Problems', icon: 'health', dangerAccent: true },
+];
+
+let state = null;
+let currentRoute = 'overview';
+let routeParams = new URLSearchParams();
+let renderToken=0;
+let refreshedDay=getDayKey();
+let readToken=0;
+
+const dom = {
+  brandMark: document.getElementById('sidebarBrandMark'),
+  trackingToggle: document.getElementById('sidebarTrackingToggle'),
+  recapPromoBtn: document.getElementById('recapPromoBtn'),
+  recapPromoIcon: document.getElementById('recapPromoIcon'),
+  recapPromoTitle: document.getElementById('recapPromoTitle'),
+  nav: document.getElementById('sidebarNav'),
+  liveStatus: document.getElementById('sidebarLiveStatus'),
+  settingsBtn: document.getElementById('sidebarSettingsBtn'),
+  viewContainer: document.getElementById('viewContainer'),
+  modalRoot: document.getElementById('modalRoot'),
+  snackbarContainer: document.getElementById('snackbarContainer'),
+};
+
+function parseHash() {
+  const raw = (window.location.hash || '#overview').slice(1);
+  const [routePart, queryPart] = raw.split('?');
+  const valid = ['overview', 'limits', 'categories', 'recap', 'diagnostics', 'settings'];
+  const route = valid.includes(routePart) ? routePart : 'overview';
+  return { route, params: new URLSearchParams(queryPart || '') };
+}
+
+export function navigate(route, paramsObj = null) {
+  const qs = paramsObj ? new URLSearchParams(paramsObj).toString() : '';
+  const target = `#${route}${qs ? `?${qs}` : ''}`;
+  if (window.location.hash === target) {
+    handleRouteChange();
+  } else {
+    window.location.hash = target;
+  }
+}
+
+export function showToast(message) {
+  const node = el('div', { className: 'snackbar' }, createIcon('check_circle', 17), message);
+  dom.snackbarContainer.appendChild(node);
+  setTimeout(() => {
+    node.style.opacity = '0';
+    node.style.transition = 'opacity 180ms ease';
+    setTimeout(() => node.remove(), 200);
+  }, 2800);
+}
+
+export function openModal({ title, body, footer = null, wide = false, onClose = null }) {
+  closeModal();
+  const trigger=document.activeElement;
+  const close=()=>closeModal();
+
+  const backdrop = el(
+    'div',
+    {
+      className: 'modal-backdrop',
+      onClick: (e) => {
+        if (e.target === backdrop) close();
+      },
+    },
+    el(
+      'div',
+      { className: `modal-dialog${wide ? ' modal-dialog-wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby':'modal-title', tabindex:-1 },
+      el(
+        'div',
+        { className: 'modal-header' },
+        el('h2', { className: 'modal-title',id:'modal-title' }, title),
+        el('button', { className: 'm3-icon-btn m3-icon-btn-sm', 'aria-label': 'Close', onClick: close }, createIcon('close', 20))
+      ),
+      el('div', { className: 'modal-body' }, body),
+      footer ? el('div', { className: 'modal-footer' }, footer) : null
+    )
+  );
+
+  dom.modalRoot.appendChild(backdrop);
+
+  const shell=document.querySelector('.app-shell');
+  shell.inert=true;
+  const focusable=()=>[...backdrop.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')]
+    .filter(node=>node.getClientRects().length);
+  const onKey=e=>{
+    if (e.key==='Escape') {e.preventDefault();close();return}
+    if (e.key!=='Tab') return;
+    const nodes=focusable();
+    const first=nodes[0],last=nodes.at(-1);
+    if (e.shiftKey && document.activeElement===first) {e.preventDefault();last?.focus()}
+    else if (!e.shiftKey && document.activeElement===last) {e.preventDefault();first?.focus()}
+  };
+  document.addEventListener('keydown',onKey);
+  backdrop._escCleanup=()=>{
+    document.removeEventListener('keydown',onKey);
+    shell.inert=false;
+    if (trigger?.isConnected) trigger.focus();
+    else dom.viewContainer.focus();
+    onClose?.();
+  };
+  (backdrop.querySelector('input:not([type=file]),select') || focusable()[0] || backdrop.querySelector('[role=dialog]')).focus();
+
+  return { close };
+}
+
+export function closeModal() {
+  const existing = dom.modalRoot.querySelector('.modal-backdrop');
+  if (existing && existing._escCleanup) existing._escCleanup();
+  disposeCharts(dom.modalRoot);
+  clearEl(dom.modalRoot);
+}
+
+export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger = false }) {
+  return new Promise((resolve) => {
+    let resolved = false;
+    const finish = (val) => {
+      if (resolved) return;
+      resolved = true;
+      closeModal();
+      resolve(val);
+    };
+    openModal({
+      title,
+      body: el('p', { style: { margin: '0', fontSize: '14px', lineHeight: '1.5', color: 'var(--md-sys-color-on-surface-variant)' } }, message),
+      footer: [
+        el('button', { className: 'm3-btn m3-btn-text', onClick: () => finish(false) }, 'Cancel'),
+        el('button', { className: `m3-btn ${danger ? 'm3-btn-danger' : 'm3-btn-filled'}`, onClick: () => finish(true) }, confirmLabel),
+      ],
+      onClose: () => {
+        if (!resolved) {
+          resolved = true;
+          resolve(false);
+        }
+      },
+    });
+  });
+}
+
+function buildSidebarChrome() {
+  document.addEventListener('click',()=>{
+    dom.viewContainer.querySelector('.dropdown-menu')?.classList.add('hidden');
+  });
+  dom.brandMark.appendChild(createBrandMark(32));
+  dom.recapPromoIcon.appendChild(createIcon('sparkles', 19));
+  dom.recapPromoTitle.textContent = `Check out your ${new Date().getFullYear()} recap`;
+
+  dom.recapPromoBtn.addEventListener('click', () => navigate('recap'));
+
+  clearEl(dom.nav);
+  for (const item of NAV_ITEMS) {
+    const btn = el(
+      'button',
+      {
+        type: 'button',
+        className: `m3-nav-item${item.dangerAccent ? ' danger-accent' : ''}`,
+        dataset: { route: item.id },
+        onClick: () => navigate(item.id),
+      },
+      createIcon(item.icon, 20),
+      el('span', null, item.label)
+    );
+    dom.nav.appendChild(btn);
+  }
+
+  clearEl(dom.settingsBtn);
+  dom.settingsBtn.appendChild(createIcon('settings', 20));
+  dom.settingsBtn.appendChild(el('span', null, 'Settings'));
+  dom.settingsBtn.dataset.route = 'settings';
+  dom.settingsBtn.addEventListener('click', () => navigate('settings'));
+
+  dom.trackingToggle.addEventListener('click', async () => {
+    if (!state) return;
+    const next = !state.settings.trackingEnabled;
+    dom.trackingToggle.disabled=true;
+    try {
+      const reply=await sendBgMessage({type:'TOGGLE_TRACKING',enabled:next});
+      if (!reply.ok) throw new Error(reply.error);
+      showToast(next?'Tracking resumed':'Tracking paused');
+      await refreshStateAndView(false);
+    } finally {dom.trackingToggle.disabled=false;}
+  });
+}
+
+function updateActiveNav() {
+  dom.nav.querySelectorAll('.m3-nav-item').forEach((btn) => {
+    if (btn.dataset.route===currentRoute) btn.setAttribute('aria-current','page');
+    else btn.removeAttribute('aria-current');
+    btn.classList.toggle('active', btn.dataset.route === currentRoute);
+  });
+  if (currentRoute==='settings') dom.settingsBtn.setAttribute('aria-current','page');
+  else dom.settingsBtn.removeAttribute('aria-current');
+  dom.settingsBtn.classList.toggle('active', currentRoute === 'settings');
+}
+
+function updateSidebarStatus() {
+  if (!state) return;
+  dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
+  clearEl(dom.liveStatus);
+
+  if (!state.settings.trackingEnabled) {
+    dom.liveStatus.appendChild(el('span', { className: 'status-dot paused' }));
+    dom.liveStatus.appendChild(document.createTextNode('Tracking paused'));
+    return;
+  }
+
+  if (state.activeSession?.domain && !state.activeSession.pausedReason) {
+    dom.liveStatus.appendChild(el('span', { className: 'status-dot' }));
+    dom.liveStatus.appendChild(
+      document.createTextNode(`Active: ${getFriendlyName(state.activeSession.domain, state.domainMeta)}`)
+    );
+  } else {
+    dom.liveStatus.appendChild(el('span', { className: 'status-dot' }));
+    dom.liveStatus.appendChild(document.createTextNode('Tracking ready'));
+  }
+}
+
+async function renderCurrentView(scrollTop = false) {
+  if (!state) return;
+  const myToken = ++renderToken;
+  const scheme = getActiveScheme(state.settings);
+  const ctx = {
+    state,
+    scheme,
+    params: routeParams,
+    isCurrent:()=>renderToken===myToken,
+    navigate,
+    showToast,
+    openModal,
+    closeModal,
+    confirmDialog,
+    refresh: async (reRender = true) => {
+      if (myToken!==renderToken) return;
+      const ticket=++readToken;
+      const latest=await getState();
+      if (ticket!==readToken || myToken!==renderToken) return;
+      state=latest;
+      applyTheme(state.settings);
+      updateSidebarStatus();
+      if (reRender && myToken === renderToken) {
+        await renderCurrentView(false);
+      }
+    },
+    setLiveState: (nextState) => {
+      state = nextState;
+      applyTheme(state.settings);
+      updateSidebarStatus();
+    },
+  };
+
+  if (scrollTop) window.scrollTo(0,0);
+
+  // Keep canvas smooth on live background refresh by letting each view render cleanly
+  const fragmentParent = dom.viewContainer;
+  disposeCharts(fragmentParent);
+  clearEl(fragmentParent);
+
+  switch (currentRoute) {
+    case 'limits':
+      await renderLimitsView(fragmentParent, ctx);
+      break;
+    case 'categories':
+      await renderCategoriesView(fragmentParent, ctx);
+      break;
+    case 'recap':
+      await renderRecapView(fragmentParent, ctx);
+      break;
+    case 'diagnostics':
+      await renderDiagnosticsView(fragmentParent, ctx);
+      break;
+    case 'settings':
+      await renderSettingsView(fragmentParent, ctx);
+      break;
+    case 'overview':
+    default:
+      await renderOverviewView(fragmentParent, ctx);
+      break;
+  }
+
+  if (myToken!==renderToken) return;
+  if (currentRoute==='overview') routeParams.delete('day');
+  // Clear one-shot query params after opening site detail
+  if (currentRoute === 'overview' && routeParams.has('site')) {
+    routeParams.delete('site');
+  }
+}
+
+async function refreshStateAndView(scrollTop = false, render = true) {
+  const ticket=++readToken;
+  const latest=await getState();
+  if (ticket!==readToken) return;
+  state=latest;
+  applyTheme(state.settings);
+  updateSidebarStatus();
+  if (render) await renderCurrentView(scrollTop);
+}
+
+function handleRouteChange() {
+  closeModal();
+  clearTimeout(storageDebounce);
+  const { route, params } = parseHash();
+  currentRoute = route;
+  routeParams = params;
+  updateActiveNav();
+  void renderCurrentView(true).then(()=>dom.viewContainer.focus({preventScroll:true}));
+}
+
+let storageDebounce = null;
+
+async function boot() {
+  installErrorFeedback();
+  buildSidebarChrome();
+  const reply=await sendBgMessage({type:'FLUSH_NOW'});
+  if (!reply.ok) showFailure(new Error(reply.error));
+  state = await getState();
+  applyTheme(state.settings);
+  updateSidebarStatus();
+
+  const parsed = parseHash();
+  currentRoute = parsed.route;
+  routeParams = parsed.params;
+  updateActiveNav();
+  await renderCurrentView(true);
+
+  window.addEventListener('hashchange', handleRouteChange);
+
+  window.addEventListener('sitepulse:themechange', () => {
+    void renderCurrentView(false);
+  });
+
+  onStorageChanged((changes) => {
+    const keys=Object.keys(changes);
+    const dateChanged=getDayKey()!==refreshedDay;
+    refreshedDay=getDayKey();
+    const onlyRuntime=keys.every(k=>k.startsWith('day:') ||
+      ['activeSession','resume','recentSessions','notifiedToday','diagnostics','snoozes'].includes(k));
+    if (onlyRuntime && currentRoute!=='diagnostics' && !dateChanged &&
+        keys.every(k=>['diagnostics','resume','recentSessions','notifiedToday'].includes(k))) return;
+    clearTimeout(storageDebounce);
+    storageDebounce=setTimeout(()=>{
+      const editing=dom.modalRoot.childElementCount>0 || dom.viewContainer.querySelector('input:focus,select:focus');
+      const keepView=onlyRuntime && (editing || ['settings','categories'].includes(currentRoute));
+      void refreshStateAndView(false,!keepView);
+    },180);
+  });
+}
+
+void boot();

@@ -1,0 +1,130 @@
+import { DEFAULT_SETTINGS, MATERIAL_SEED_PRESETS, DEFAULT_CATEGORIES, MAX_RECENT_SESSIONS, SCHEMA_VERSION } from './constants.js';
+import { normalizeDomainInput, validDay } from './utils.js';
+export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
+export const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const allowedSeeds = [...MATERIAL_SEED_PRESETS.map(s => s.id), 'custom'];
+const builtin = new Set(DEFAULT_CATEGORIES.map(c => c.id));
+const safeId = v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v) && !Object.hasOwn(Object.prototype, v);
+const integer = v => Number.isSafeInteger(v) && v >= 0;
+const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+export const validHost = d => typeof d === 'string' && d !== '' && normalizeDomainInput(d) === d;
+function requireValue(ok, msg) {
+  if (!ok) throw new Error(msg);
+}
+
+export function checkSettings(input) {
+  requireValue(object(input), 'Missing settings.');
+  const settings = {};
+  for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
+    const value = Object.hasOwn(input, k) ? input[k] : def;
+    requireValue(typeof value === typeof def, 'Invalid setting ' + k);
+    settings[k] = value;
+  }
+  const s = settings;
+  requireValue(['light', 'dark', 'system'].includes(s.themeMode) && allowedSeeds.includes(s.seedColor) && hex(s.customSeedHex) && ['site', 'total', 'off'].includes(s.badgeMode) && ['bar', 'line'].includes(s.defaultChartType), 'Invalid theme or display setting.');
+  requireValue(integer(s.idleThresholdSeconds) && s.idleThresholdSeconds >= 15 && s.idleThresholdSeconds <= 3600 && integer(s.sessionGapSeconds) && s.sessionGapSeconds <= 3600 && integer(s.dailyGoalMs) && s.dailyGoalMs >= 60000 && s.dailyGoalMs <= 86400000, 'Invalid tracking preferences.');
+  requireValue(Array.isArray(s.excludedDomains) && s.excludedDomains.every(validHost), 'Invalid exclusion list.');
+  s.excludedDomains = [...new Set(s.excludedDomains)];
+  return s;
+}
+
+export function checkCategory(c) {
+  requireValue(object(c) && safeId(c.id) && !['all', '__auto__'].includes(c.id) && typeof c.name === 'string' && c.name.trim().length > 0 && c.name.length <= 32 && hex(c.color) && safeId(c.icon), 'Invalid category. Check its name, icon and color.');
+  return {
+    id: c.id,
+    name: c.name.trim(),
+    color: c.color,
+    icon: c.icon,
+    builtin: builtin.has(c.id)
+  };
+}
+
+export function checkLimit(l, categoryIds) {
+  requireValue(object(l) && safeId(l.id) && ['site', 'category'].includes(l.type) && (l.type === 'site' ? validHost(l.target) : categoryIds.has(l.target)), 'Invalid limit or missing target.');
+  requireValue(integer(l.limitMs) && l.limitMs >= 60000 && l.limitMs < 86400000 && l.limitMs % 60000 === 0, 'Use whole minutes from 1 minute through 23 hours 59 minutes.');
+  requireValue(typeof l.enabled === 'boolean' && typeof l.strict === 'boolean' && [0, 75, 80, 90].includes(l.warnPercent) && Array.isArray(l.daysOfWeek) && l.daysOfWeek.length <= 7 && l.daysOfWeek.every(d => integer(d) && d < 7), 'Invalid limit schedule or warning.');
+  return {
+    id: l.id,
+    type: l.type,
+    target: l.target,
+    limitMs: l.limitMs,
+    enabled: l.enabled,
+    strict: l.strict,
+    warnPercent: l.warnPercent,
+    daysOfWeek: [...new Set(l.daysOfWeek)].sort()
+  };
+}
+
+function buckets(input) {
+  requireValue(object(input) && Object.entries(input).every(([h, n]) => /^(?:[0-9]|1[0-9]|2[0-3])$/.test(h) && integer(n)), 'Invalid hourly record.');
+  return {
+    ...input
+  };
+}
+const sum = m => Object.values(m).reduce((a, b) => a + b, 0);
+
+// Only copy documented fields. No active tab, icon URL, arbitrary metadata or transient lock is imported.
+export function readBackup(input) {
+  requireValue(object(input) && input.app === 'SitePulse' && [1, SCHEMA_VERSION].includes(input.schemaVersion), 'Choose a SitePulse backup with schema 1 or 2.');
+  requireValue(object(input.days) && object(input.domainCategories) && Array.isArray(input.recentSessions) && Array.isArray(input.limits) && Array.isArray(input.categories) && input.recentSessions.length <= MAX_RECENT_SESSIONS, 'Incomplete backup.');
+  requireValue(object(input.settings) && typeof input.settings.trackingEnabled === 'boolean'
+    && Array.isArray(input.settings.excludedDomains), 'Backup is missing tracking or privacy preferences.');
+  const settings = checkSettings(input.settings);
+  const categories = input.categories.map(checkCategory);
+  const ids = new Set(categories.map(c => c.id));
+  requireValue(ids.size === categories.length && [...builtin].every(id => ids.has(id)), 'Missing or duplicate categories.');
+  const limits = input.limits.map(l => checkLimit(l, ids));
+  requireValue(new Set(limits.map(l => l.id)).size === limits.length, 'Duplicate limit IDs.');
+  const domainCategories = {};
+  for (const [host, id] of Object.entries(input.domainCategories)) {
+    requireValue(validHost(host) && ids.has(id), 'Invalid website assignment.');
+    domainCategories[host] = id;
+  }
+  const days = {};
+  for (const [key, day] of Object.entries(input.days)) {
+    requireValue(validDay(key) && object(day) && object(day.sites), 'Invalid date or day record.');
+    const sites = {};
+    let total = 0,
+      count = 0;
+    for (const [domain, site] of Object.entries(day.sites)) {
+      requireValue(validHost(domain) && object(site) && integer(site.ms) && integer(site.sessions) && integer(site.longestMs), 'Invalid website usage record.');
+      const hours = buckets(site.hours),
+        sessionHours = buckets(site.sessionHours ?? {});
+      requireValue(sum(hours) <= site.ms && sum(sessionHours) <= site.sessions, 'Hourly totals exceed daily totals.');
+      sites[domain] = {
+        ms: site.ms,
+        sessions: site.sessions,
+        longestMs: Math.min(site.ms, site.longestMs),
+        hours,
+        sessionHours
+      };
+      total += site.ms;
+      count += site.sessions;
+    }
+    requireValue(Number.isSafeInteger(total) && Number.isSafeInteger(count) && day.totalMs === total && day.totalSessions === count, 'Day totals disagree with site records.');
+    days[key] = {
+      sites
+    };
+  }
+  const recentSessions = input.recentSessions.map(r => {
+    requireValue(object(r) && safeId(r.id) && validHost(r.domain) && validDay(r.dayKey) && integer(r.durationMs) && integer(r.startTime) && integer(r.endTime) && r.endTime >= r.startTime && r.endTime <= 8640000000000000 && days[r.dayKey]?.sites[r.domain], 'Invalid recent session.');
+    return {
+      id: r.id,
+      domain: r.domain,
+      dayKey: r.dayKey,
+      startTime: r.startTime,
+      endTime: r.endTime,
+      durationMs: r.durationMs,
+      categoryId: ids.has(r.categoryId) ? r.categoryId : 'uncategorized'
+    };
+  });
+  requireValue(new Set(recentSessions.map(r => r.id)).size === recentSessions.length, 'Duplicate session IDs.');
+  return {
+    settings,
+    categories,
+    domainCategories,
+    limits,
+    days,
+    recentSessions
+  };
+}

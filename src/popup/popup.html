@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SitePulse</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <link rel="stylesheet" href="../styles/components.css" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup-shell">
+    <header class="popup-header">
+      <div class="popup-brand">
+        <span id="brandMark"></span>
+        <span class="popup-title">SitePulse</span>
+        <button
+          id="trackingToggle"
+          class="m3-switch m3-switch-sm"
+          role="switch"
+          aria-checked="true"
+          aria-label="Toggle website tracking"
+          title="Pause or resume website tracking"
+        >
+          <span class="m3-switch-thumb"></span>
+        </button>
+      </div>
+      <div class="popup-header-actions">
+        <button id="openDashboardBtn" class="m3-btn m3-btn-tonal m3-btn-sm">Dashboard</button>
+        <button id="openSettingsBtn" class="m3-icon-btn m3-icon-btn-tonal m3-icon-btn-sm" aria-label="Settings" title="Settings"></button>
+      </div>
+    </header>
+
+    <div id="liveBanner" class="live-banner hidden"></div>
+
+    <nav class="popup-tabs" role="tablist" aria-label="Popup views">
+      <button id="tabStats" aria-controls="popupContent" class="popup-tab active" role="tab" aria-selected="true">Usage Stats</button>
+      <button id="tabLimits" tabindex="-1" aria-controls="popupContent" class="popup-tab" role="tab" aria-selected="false">Usage Limits</button>
+      <div id="tabIndicator" class="popup-tab-indicator"></div>
+    </nav>
+
+    <main id="popupContent" role="tabpanel" aria-labelledby="tabStats" class="popup-content"></main>
+
+    <footer class="popup-footer">
+      <button id="prevWeekBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Previous week" title="Back 7 days"></button>
+      <button id="prevDayBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Previous day" title="Previous day"></button>
+      <div class="popup-footer-center">
+        <span id="footerDate" class="popup-footer-date">Today</span>
+        <span id="footerTotal" class="popup-footer-total tabular">0m</span>
+      </div>
+      <button id="nextDayBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Next day" title="Next day"></button>
+      <button id="todayBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Jump to today" title="Jump to today"></button>
+    </footer>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

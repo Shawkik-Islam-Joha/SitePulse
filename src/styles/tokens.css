@@ -1,0 +1,136 @@
+:root {
+  /* Default Material You Dark Tonal Palette (Lavender seed #6750A4 — overridden live by theme.js) */
+  --md-sys-color-primary: #d0bcff;
+  --md-sys-color-on-primary: #381e72;
+  --md-sys-color-primary-container: #4f378b;
+  --md-sys-color-on-primary-container: #eaddff;
+  --md-sys-color-secondary: #ccc2dc;
+  --md-sys-color-on-secondary: #332d41;
+  --md-sys-color-secondary-container: #4a4458;
+  --md-sys-color-on-secondary-container: #e8def8;
+  --md-sys-color-tertiary: #a2d8d0;
+  --md-sys-color-on-tertiary: #0b3733;
+  --md-sys-color-tertiary-container: #204e49;
+  --md-sys-color-on-tertiary-container: #bcf2e9;
+
+  --md-sys-color-surface: #141218;
+  --md-sys-color-surface-dim: #110f14;
+  --md-sys-color-surface-bright: #3b383e;
+  --md-sys-color-surface-container-lowest: #0f0d13;
+  --md-sys-color-surface-container-low: #1d1b20;
+  --md-sys-color-surface-container: #211f26;
+  --md-sys-color-surface-container-high: #2b2930;
+  --md-sys-color-surface-container-highest: #36343b;
+
+  --md-sys-color-on-surface: #e6e0e9;
+  --md-sys-color-on-surface-variant: #cac4d0;
+  --md-sys-color-outline: #938f99;
+  --md-sys-color-outline-variant: #49454f;
+
+  --md-sys-color-inverse-surface: #e6e0e9;
+  --md-sys-color-inverse-on-surface: #322f35;
+  --md-sys-color-inverse-primary: #6750a4;
+
+  --md-sys-color-error: #f2b8b5;
+  --md-sys-color-on-error: #601410;
+  --md-sys-color-error-container: #692320;
+  --md-sys-color-on-error-container: #f9dedc;
+
+  --md-sys-color-success: #88d49e;
+  --md-sys-color-success-container: #1b4330;
+  --md-sys-color-on-success-container: #c4eed0;
+
+  --md-sys-color-warning: #f5c469;
+  --md-sys-color-warning-container: #4e3608;
+  --md-sys-color-on-warning-container: #ffe0a3;
+
+  --md-sys-color-shadow: rgba(0, 0, 0, 0.45);
+  --md-sys-color-scrim: rgba(0, 0, 0, 0.62);
+
+  --md-sys-color-chart-line: #d0bcff;
+  --md-sys-color-chart-fill-top: rgba(208, 188, 255, 0.42);
+  --md-sys-color-chart-fill-bottom: rgba(208, 188, 255, 0.03);
+  --md-sys-color-chart-grid: rgba(147, 143, 153, 0.14);
+  --md-sys-color-state-hover: rgba(208, 188, 255, 0.09);
+  --md-sys-color-state-pressed: rgba(208, 188, 255, 0.16);
+
+  /* Typography */
+  --font-family: "Segoe UI Variable", "Segoe UI", "Roboto", system-ui, -apple-system, sans-serif;
+
+  /* M3 Shape Scale */
+  --shape-xs: 6px;
+  --shape-sm: 10px;
+  --shape-md: 14px;
+  --shape-lg: 20px;
+  --shape-xl: 28px;
+  --shape-full: 9999px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --duration-fast: 140ms;
+  --duration-med: 220ms;
+  --duration-slow: 320ms;
+
+  /* Elevation */
+  --elevation-1: 0 1px 3px rgba(0, 0, 0, 0.18), 0 1px 2px rgba(0, 0, 0, 0.12);
+  --elevation-2: 0 4px 14px rgba(0, 0, 0, 0.24), 0 1px 4px rgba(0, 0, 0, 0.14);
+  --elevation-3: 0 10px 32px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-family);
+  background-color: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--md-sys-color-outline-variant);
+  border-radius: var(--shape-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--md-sys-color-outline);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}

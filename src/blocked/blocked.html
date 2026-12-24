@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Limit Reached · SitePulse</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <link rel="stylesheet" href="../styles/components.css" />
+  <link rel="stylesheet" href="blocked.css" />
+</head>
+<body>
+  <main class="blocked-page">
+    <div class="blocked-glow"></div>
+    <section class="m3-card blocked-card">
+      <div class="blocked-brand">
+        <span id="brandMark"></span>
+        <span>SitePulse</span>
+      </div>
+
+      <div id="siteBadge" class="blocked-site-badge"></div>
+
+      <h1 id="blockedTitle" class="blocked-title">Daily limit reached</h1>
+      <p role="status" id="blockedSubtitle" class="blocked-subtitle">
+        Take a breath and refocus — you've reached your scheduled limit for today.
+      </p>
+
+      <div class="blocked-stats">
+        <div class="blocked-stats-row">
+          <span class="blocked-stats-label">Used today</span>
+          <span id="usedLabel" class="blocked-stats-val tabular">—</span>
+        </div>
+        <div class="progress-track blocked-progress">
+          <div id="progressFill" class="progress-fill danger" style="width: 100%"></div>
+        </div>
+        <div class="blocked-stats-row">
+          <span id="reasonTag" class="badge-pill badge-error">Site limit</span>
+          <span id="limitLabel" class="blocked-stats-meta tabular">Limit —</span>
+        </div>
+      </div>
+
+      <div id="strictNote" class="blocked-strict hidden"></div>
+
+      <div class="blocked-actions">
+        <button id="openDashboardBtn" class="m3-btn m3-btn-filled">Open Dashboard</button>
+        <button id="manageLimitsBtn" class="m3-btn m3-btn-tonal">Manage Limits</button>
+        <button id="snoozeBtn" class="m3-btn m3-btn-outlined hidden">Allow 5 more minutes</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="blocked.js"></script>
+</body>
+</html>

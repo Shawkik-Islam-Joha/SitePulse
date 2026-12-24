@@ -1,0 +1,509 @@
+import { MAX_BACKUP_BYTES, readBackup } from '../../shared/validation.js';
+import { MATERIAL_SEED_PRESETS } from '../../shared/constants.js';
+import { createIcon } from '../../shared/icons.js';
+import {
+  clearAllData,
+  clearUsageData,
+  exportAllData,
+  importAllData,
+  updateSettings,
+  setExclusion,
+} from '../../shared/storage.js';
+import {
+  buildCsvFromRange,
+  downloadTextFile,
+  el,
+  normalizeDomainInput, getDayKey, showFailure,
+} from '../../shared/utils.js';
+
+function createSwitchRow({ title, desc, checked, onChange }) {
+  const sw = el(
+    'button',
+    {
+      type: 'button',
+      className: 'm3-switch',
+      role: 'switch',
+      'aria-checked': String(Boolean(checked)),
+      'aria-label': title,
+      onClick: async () => {
+        const next = sw.getAttribute('aria-checked') !== 'true';
+        sw.disabled=true;
+        try {
+          await onChange(next);
+          sw.setAttribute('aria-checked',String(next));
+        } finally {sw.disabled=false;}
+      },
+    },
+    el('span', { className: 'm3-switch-thumb' })
+  );
+
+  return el(
+    'div',
+    { className: 'settings-row' },
+    el(
+      'div',
+      { className: 'settings-row-text' },
+      el('span', { className: 'settings-row-title' }, title),
+      el('span', { className: 'settings-row-desc' }, desc)
+    ),
+    sw
+  );
+}
+
+export async function renderSettingsView(root, ctx) {
+  const s = ctx.state.settings;
+
+  root.appendChild(
+    el(
+      'header',
+      { className: 'page-header' },
+      el(
+        'div',
+        { className: 'page-title-group' },
+        el('h1', { className: 'page-title' }, 'Settings'),
+        el('p', { className: 'page-subtitle' }, 'Customize your Material You theme, tracking accuracy, exclusions, and local backups.')
+      )
+    )
+  );
+
+  const stack = el('div', { className: 'settings-stack' });
+
+  // --- 1. Material You Theme Studio ---
+  const themeModeSeg = el(
+    'div',
+    { className: 'segmented' },
+    ...[
+      { id: 'dark', label: 'Dark', icon: 'moon' },
+      { id: 'light', label: 'Light', icon: 'sun' },
+      { id: 'system', label: 'System', icon: null },
+    ].map((m) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          className: `segmented-btn${s.themeMode === m.id ? ' active' : ''}`,
+          onClick: async () => {
+            await updateSettings({ themeMode: m.id });
+            ctx.showToast(`Theme set to ${m.label}`);
+            await ctx.refresh(true);
+          },
+        },
+        m.icon ? createIcon(m.icon, 15) : null,
+        m.label
+      )
+    )
+  );
+
+  const customHexInput = el('input', {
+    type: 'color',
+    value: s.customSeedHex || '#6750A4',
+    'aria-label': 'Custom Material You seed color',
+  });
+  customHexInput.addEventListener('change', async () => {
+    await updateSettings({ seedColor: 'custom', customSeedHex: customHexInput.value.toUpperCase() });
+    ctx.showToast('Applied custom Material You palette');
+    await ctx.refresh(true);
+  });
+
+  const swatches = el(
+    'div',
+    { className: 'swatch-grid' },
+    ...MATERIAL_SEED_PRESETS.map((p) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          className: `seed-swatch${s.seedColor === p.id ? ' active' : ''}`,
+          onClick: async () => {
+            await updateSettings({ seedColor: p.id });
+            ctx.showToast(`Switched palette to ${p.name}`);
+            await ctx.refresh(true);
+          },
+        },
+        el('span', { className: 'seed-dot', style: { backgroundColor: p.hex } }),
+        p.name
+      )
+    ),
+    el(
+      'label',
+      { className: `color-picker-pill${s.seedColor === 'custom' ? ' active' : ''}` },
+      customHexInput,
+      'Custom'
+    )
+  );
+
+  stack.appendChild(
+    el(
+      'section',
+      { className: 'm3-card' },
+      el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Material You Theme'),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el(
+          'div',
+          { className: 'settings-row-text' },
+          el('span', { className: 'settings-row-title' }, 'Appearance'),
+          el('span', { className: 'settings-row-desc' }, 'Choose dark, light, or follow your operating system')
+        ),
+        themeModeSeg
+      ),
+      el(
+        'div',
+        { className: 'settings-row', style: { flexDirection: 'column', alignItems: 'flex-start', gap: '12px' } },
+        el(
+          'div',
+          { className: 'settings-row-text' },
+          el('span', { className: 'settings-row-title' }, 'Dynamic Seed Color'),
+          el('span', { className: 'settings-row-desc' }, 'Generates tonal surfaces, accents, buttons, and charts from one color')
+        ),
+        swatches
+      )
+    )
+  );
+
+  // --- 2. Tracking Preferences ---
+  const idleSelect = el(
+    'select',
+    { className: 'm3-select m3-select-sm', 'aria-label':'Idle timeout' },
+    ...[30, 60, 120, 300, 600].map((sec) =>
+      el('option', { value: String(sec), selected: Number(s.idleThresholdSeconds) === sec }, sec < 60 ? `${sec} sec` : `${sec / 60} min`)
+    )
+  );
+  idleSelect.addEventListener('change', async () => {
+    await updateSettings({ idleThresholdSeconds: Number(idleSelect.value) });
+    ctx.showToast('Idle timeout updated');
+    await ctx.refresh(false);
+  });
+
+  const gapSelect = el(
+    'select',
+    { className: 'm3-select m3-select-sm', 'aria-label':'New session threshold' },
+    ...[0, 15, 30, 60, 300].map((sec) =>
+      el(
+        'option',
+        { value: String(sec), selected: Number(s.sessionGapSeconds) === sec },
+        sec === 0 ? 'Every tab switch' : sec < 60 ? `${sec} sec gap` : `${sec / 60} min gap`
+      )
+    )
+  );
+  gapSelect.addEventListener('change', async () => {
+    await updateSettings({ sessionGapSeconds: Number(gapSelect.value) });
+    ctx.showToast('Session counting updated');
+    await ctx.refresh(false);
+  });
+
+  const goalSelect = el(
+    'select',
+    { className: 'm3-select m3-select-sm', 'aria-label':'Daily usage goal' },
+    ...[1, 2, 3, 4, 5, 6, 8, 10].map((h) =>
+      el('option', { value: String(h * 3600_000), selected: Number(s.dailyGoalMs) === h * 3600_000 }, `${h} hour${h === 1 ? '' : 's'} / day`)
+    )
+  );
+  goalSelect.addEventListener('change', async () => {
+    await updateSettings({ dailyGoalMs: Number(goalSelect.value) });
+    ctx.showToast('Daily goal saved');
+    await ctx.refresh(false);
+  });
+
+  const badgeSelect = el(
+    'select',
+    { className: 'm3-select m3-select-sm', 'aria-label':'Toolbar badge' },
+    el('option', { value: 'site', selected: s.badgeMode === 'site' }, 'Active site time'),
+    el('option', { value: 'total', selected: s.badgeMode === 'total' }, 'Total today time'),
+    el('option', { value: 'off', selected: s.badgeMode === 'off' }, 'Hidden')
+  );
+  badgeSelect.addEventListener('change', async () => {
+    await updateSettings({ badgeMode: badgeSelect.value });
+    ctx.showToast('Toolbar badge updated');
+    await ctx.refresh(false);
+  });
+
+  const chartSelect = el(
+    'select',
+    { className: 'm3-select m3-select-sm', 'aria-label':'Default chart' },
+    el('option', { value: 'line', selected: s.defaultChartType === 'line' }, 'Line Chart'),
+    el('option', { value: 'bar', selected: s.defaultChartType === 'bar' }, 'Bar Chart')
+  );
+  chartSelect.addEventListener('change', async () => {
+    await updateSettings({ defaultChartType: chartSelect.value });
+    ctx.showToast('Default chart preference saved');
+    await ctx.refresh(false);
+  });
+
+  stack.appendChild(
+    el(
+      'section',
+      { className: 'm3-card' },
+      el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Tracking & Display'),
+      createSwitchRow({
+        title: 'Website tracking',
+        desc: 'Automatically record active browser tabs (synced with the sidebar toggle)',
+        checked: s.trackingEnabled,
+        onChange: async (next) => {
+          await updateSettings({ trackingEnabled: next });
+          ctx.showToast(next ? 'Tracking enabled' : 'Tracking paused');
+          await ctx.refresh(false);
+        },
+      }),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el('div', { className: 'settings-row-text' }, el('span', { className: 'settings-row-title' }, 'Idle timeout'), el('span', { className: 'settings-row-desc' }, 'Mark browser idle after this period of inactivity')),
+        idleSelect
+      ),
+      createSwitchRow({
+        title: 'Track audible background tabs',
+        desc: 'Keep counting time on an active video or music tab even when another app is focused',
+        checked: s.trackAudibleUnfocused,
+        onChange: async (next) => {
+          await updateSettings({ trackAudibleUnfocused: next });
+          await ctx.refresh(false);
+        },
+      }),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el('div', { className: 'settings-row-text' }, el('span', { className: 'settings-row-title' }, 'New session threshold'), el('span', { className: 'settings-row-desc' }, 'Minimum gap before returning to a site counts as a new session')),
+        gapSelect
+      ),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el('div', { className: 'settings-row-text' }, el('span', { className: 'settings-row-title' }, 'Daily usage goal'), el('span', { className: 'settings-row-desc' }, 'Displayed in the Dashboard Daily Goal card')),
+        goalSelect
+      ),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el('div', { className: 'settings-row-text' }, el('span', { className: 'settings-row-title' }, 'Toolbar icon badge'), el('span', { className: 'settings-row-desc' }, 'Shows a quick live timer directly on the SitePulse icon')),
+        badgeSelect
+      ),
+      el(
+        'div',
+        { className: 'settings-row' },
+        el('div', { className: 'settings-row-text' }, el('span', { className: 'settings-row-title' }, 'Default chart type'), el('span', { className: 'settings-row-desc' }, 'Initial chart view when opening Dashboard')),
+        chartSelect
+      ),
+      createSwitchRow({
+        title: 'Limit notifications',
+        desc: 'Show browser notifications when nearing or reaching a daily site/category limit',
+        checked: s.notificationsEnabled,
+        onChange: async (next) => {
+          await updateSettings({ notificationsEnabled: next });
+          await ctx.refresh(false);
+        },
+      })
+    )
+  );
+
+  // --- 3. Excluded Domains ---
+  const excludeInput = el('input', {
+    type: 'text',
+    className: 'm3-input m3-input-sm',
+    'aria-label':'Exclude website', placeholder: 'e.g. localhost or internal.company.com',
+    style: { flex: '1' },
+  });
+  const addExclude = async () => {
+    const clean = normalizeDomainInput(excludeInput.value);
+    if (!clean) return showFailure(new Error('Enter a valid domain or web URL.'));
+    if (s.excludedDomains.includes(clean)) return ctx.showToast('Already excluded');
+    const list = s.excludedDomains || [];
+    if (!list.includes(clean)) {
+      await setExclusion(clean,true);
+      ctx.showToast(`Excluded ${clean}`);
+      await ctx.refresh(true);
+    }
+  };
+  excludeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void addExclude();
+  });
+
+  const excludedChips = el('div', { className: 'chip-list' });
+  if ((s.excludedDomains || []).length === 0) {
+    excludedChips.appendChild(
+      el('span', { className: 'settings-row-desc' }, 'No excluded domains yet. Browser internal pages (chrome://, edge://, newtab) are always ignored.')
+    );
+  } else {
+    for (const domain of s.excludedDomains) {
+      excludedChips.appendChild(
+        el(
+          'span',
+          { className: 'removable-chip' },
+          domain,
+          el(
+            'button',
+            {
+              type: 'button',
+              'aria-label': `Remove ${domain}`,
+              onClick: async () => {
+                await setExclusion(domain,false);
+                ctx.showToast(`Resumed tracking ${domain}`);
+                await ctx.refresh(true);
+              },
+            },
+            createIcon('close', 13)
+          )
+        )
+      );
+    }
+  }
+
+  stack.appendChild(
+    el(
+      'section',
+      { className: 'm3-card' },
+      el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Excluded Websites'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'Exclusions stop future tracking and limits for a domain and its subdomains. Existing history stays until cleared.'),
+      el(
+        'div',
+        { style: { display: 'flex', gap: '8px', marginBottom: '14px' } },
+        excludeInput,
+        el('button', { type: 'button', className: 'm3-btn m3-btn-tonal m3-btn-sm', onClick: addExclude }, 'Exclude')
+      ),
+      excludedChips
+    )
+  );
+
+  // --- 4. Data & Privacy ---
+  const restoreMode=el('select',{className:'m3-select m3-select-sm','aria-label':'Backup import mode'},
+    el('option',{value:'merge'},'Merge missing history'),
+    el('option',{value:'replace'},'Replace everything')
+  );
+  const fileInput = el('input', {
+    type: 'file',
+    accept: '.json,application/json',
+    className: 'hidden',
+  });
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error('Choose a backup under 32 MiB.');
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const preview=readBackup(parsed);
+      const replace=restoreMode.value==='replace';
+      const approved=await ctx.confirmDialog({
+        title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
+        message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
+          (replace?'This permanently replaces history, rules, exclusions and preferences. Export your current data first.'
+          :'Current settings and matching site/day records win. Excluded sites are skipped. New categories, rules and limits may be added.'),
+        confirmLabel:replace?'Replace Everything':'Merge Backup',
+        danger:replace,
+      });
+      if (approved) {
+        const result=await importAllData(parsed,replace?'replace':'merge');
+        ctx.showToast(replace?'Restored backup':'Backup merged. Skipped '+result.skipped+' site/day records.');
+        await ctx.refresh(true);
+      }
+    } catch (err) {
+      showFailure(err instanceof SyntaxError ? new Error('Invalid JSON backup file.') : err);
+    } finally {
+      fileInput.value = '';
+    }
+  });
+
+  stack.appendChild(
+    el(
+      'section',
+      { className: 'm3-card' },
+      el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Exported files contain site names and usage times. Keep them private.'),
+      el(
+        'div',
+        { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' } },
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-btn m3-btn-primary-tonal m3-btn-sm',
+            onClick: async () => {
+              const data = await exportAllData();
+              downloadTextFile(`sitepulse-backup-${getDayKey()}.json`, JSON.stringify(data), 'application/json');
+              ctx.showToast('JSON download requested');
+            },
+          },
+          createIcon('download', 16),
+          'Export JSON Backup'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-btn m3-btn-tonal m3-btn-sm',
+            onClick: () => {
+              const allDays = Object.keys(ctx.state.days || {}).sort();
+              const csv = buildCsvFromRange(ctx.state.days, allDays, ctx.state.categories, ctx.state.domainCategories, ctx.state.domainMeta);
+              downloadTextFile(`sitepulse-all-history-${getDayKey()}.csv`, csv, 'text/csv;charset=utf-8');
+              ctx.showToast('CSV download requested');
+            },
+          },
+          createIcon('download', 16),
+          'Export All CSV'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-btn m3-btn-outlined m3-btn-sm',
+            onClick: () => fileInput.click(),
+          },
+          createIcon('upload', 16),
+          'Import JSON Backup'
+        ),
+        restoreMode, fileInput
+      ),
+      el(
+        'div',
+        { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', paddingTop: '14px', borderTop: '1px solid var(--md-sys-color-outline-variant)' } },
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-btn m3-btn-outlined m3-btn-sm',
+            onClick: async () => {
+              const ok = await ctx.confirmDialog({
+                title: 'Clear usage history?',
+                message: 'This removes history, sessions, pause links and visit metadata. Saved rules, exclusions, categories, limits and preferences remain.',
+                confirmLabel: 'Clear History',
+                danger: true,
+              });
+              if (ok) {
+                await clearUsageData();
+                ctx.showToast('Usage history cleared');
+                await ctx.refresh(true);
+              }
+            },
+          },
+          createIcon('trash', 15),
+          'Clear Usage History'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'm3-btn m3-btn-danger m3-btn-sm',
+            onClick: async () => {
+              const ok = await ctx.confirmDialog({
+                title: 'Reset SitePulse completely?',
+                message: 'This permanently erases all history, custom categories, usage limits, and settings.',
+                confirmLabel: 'Reset Everything',
+                danger: true,
+              });
+              if (ok) {
+                await clearAllData();
+                ctx.showToast('SitePulse reset to defaults');
+                await ctx.refresh(true);
+              }
+            },
+          },
+          createIcon('trash', 15),
+          'Factory Reset'
+        )
+      )
+    )
+  );
+
+  root.appendChild(stack);
+}

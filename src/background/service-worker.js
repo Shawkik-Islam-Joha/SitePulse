@@ -1,0 +1,362 @@
+import { HEARTBEAT_ALARM_NAME, LIMIT_ALARM_NAME } from '../shared/constants.js';
+import { getState } from '../shared/storage.js';
+import { formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
+import { applyCommand, commit, fullRead, prepare, readWorkingSet, writes } from './database.js';
+import { activate, anomalies, checkpoint, endVisit, prune } from './records.js';
+import { blockAction, enforce, evaluate, forgetBlock, logIssue, purgeBlocks, schedule } from './limits.js';
+const session = chrome.storage.session;
+let ready = false;
+let queue = Promise.resolve();
+let invalidateClock = false;
+let pendingAlarmError = false;
+
+// One queue for events AND all page-originated writes. Rejections never poison later work.
+function serialize(work) {
+  const next = queue.then(work);
+  queue = next.catch(() => {});
+  return next;
+}
+
+async function ensureHeartbeat() {
+  try {
+    if (!(await chrome.alarms.get(HEARTBEAT_ALARM_NAME))) {
+      await chrome.alarms.create(HEARTBEAT_ALARM_NAME, {
+        periodInMinutes: 0.5
+      });
+    }
+    pendingAlarmError = false;
+  } catch {
+    pendingAlarmError = true;
+  }
+}
+
+async function initialize() {
+  if (ready) return;
+  await prepare();
+  const {
+    started,
+    fault
+  } = await session.get(['started', 'fault']);
+  invalidateClock = !started || Boolean(fault);
+  await session.set({
+    started: true
+  });
+  await ensureHeartbeat();
+  ready = true;
+}
+
+async function failure(error) {
+  invalidateClock = true;
+  ready = false;
+  const reason = String(error?.message || '');
+  let message = 'Tracking interrupted. Check storage space and browser permissions in Fix Problems.';
+  if (/legacy/i.test(reason)) {
+    message = 'Upgrade paused. Back up the original data and review conflicting or malformed site records.';
+  } else if (/newer/i.test(reason)) {
+    message = 'Newer data detected. Update SitePulse before continuing.';
+  } else if (/quota/i.test(reason)) {
+    message = 'Storage is full. Export a backup in Settings and free space before trying again.';
+  }
+  // This must still work when storage.local is completely full.
+  await Promise.allSettled([session.set({
+    fault: message
+  }), chrome.action.setBadgeText({
+    text: '!'
+  }), chrome.action.setBadgeBackgroundColor({
+    color: '#A52B28'
+  })]);
+  return {
+    ok: false,
+    error: message
+  };
+}
+
+async function context(state) {
+  if (!state.settings.trackingEnabled) return {
+    reason: 'off'
+  };
+  try {
+    chrome.idle.setDetectionInterval(state.settings.idleThresholdSeconds);
+    const idle = await chrome.idle.queryState(state.settings.idleThresholdSeconds);
+    if (idle !== 'active') return {
+      reason: idle
+    };
+  } catch {
+    logIssue(state, 'idle', 'Idle state unavailable. Tracking paused until the next check.');
+    return {
+      reason: 'unknown'
+    };
+  }
+  try {
+    const win = await chrome.windows.getLastFocused({
+      populate: false
+    });
+    if (!win || win.incognito) return {
+      reason: 'private'
+    };
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      windowId: win.id
+    });
+    if (!tab?.active || tab.windowId !== win.id || tab.incognito || tab.discarded || tab.pendingUrl && tab.pendingUrl !== tab.url) return {
+      reason: 'unavailable'
+    };
+    if (!win.focused && !(state.settings.trackAudibleUnfocused && tab.audible && !tab.mutedInfo?.muted)) {
+      return {
+        reason: 'unfocused'
+      };
+    }
+    const norm = normalizeUrl(tab.url);
+    if (!norm.isTrackable || isDomainExcluded(norm.domain, state.settings.excludedDomains)) return {
+      reason: 'ignored'
+    };
+    return {
+      tab,
+      norm
+    };
+  } catch {
+    logIssue(state, 'tabs', 'Active tab unavailable. Waiting for a focused window.');
+    return {
+      reason: 'unknown'
+    };
+  }
+}
+
+async function badge(s) {
+  try {
+    const day = s.days[getDayKey()];
+    const mode = s.settings.badgeMode;
+    const ms = mode === 'total' ? day?.totalMs : day?.sites?.[s.activeSession?.domain]?.ms;
+    const text = mode === 'off' ? '' : !s.settings.trackingEnabled ? 'OFF' : ms >= 1000 ? formatDuration(ms, 'badge') : '';
+    await chrome.action.setBadgeText({
+      text
+    });
+    await chrome.action.setBadgeBackgroundColor({
+      color: s.settings.trackingEnabled ? '#4F378B' : '#692320'
+    });
+  } catch {/* Optional toolbar decoration has no effect on accounting. */}
+}
+
+async function sync(reason, now, msg = null) {
+  const all = fullRead.has(msg?.type);
+  const state = all ? await getState() : await readWorkingSet(now);
+  const previousKeys = all ? Object.keys(state.days) : [];
+  const fresh = reason === 'startup' || reason === 'installed' || invalidateClock;
+  if (fresh) {
+    state.activeSession = null;
+    state.resume = {};
+  }
+  if (reason === 'heartbeat') state.diagnostics.lastHeartbeatAt = now;
+  else state.diagnostics.lastEventAt = now;
+
+  // A scheduled wake can arrive without an idle transition after system sleep.
+  // Do not infer activity for a gap when the first observation is locked or unknown.
+  let current = await context(state);
+  const missedIdle = ['idle','locked','unknown'].includes(current.reason) && !reason.startsWith('idle-');
+  if (missedIdle || !state.settings.trackingEnabled) state.activeSession = null;
+  // Recovery and destructive actions must remain available even with a broken active record.
+  const discard = ['CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'RESET_ACTIVE_SESSION'].includes(msg?.type)
+    || (msg?.type === 'RESTORE' && msg.mode === 'replace');
+  if (discard) state.activeSession = null;
+  const credited = checkpoint(state, now);
+  let result = {};
+  if (msg) {
+    try {
+      result = applyCommand(state, msg);
+    } catch (err) {
+      return {
+        ok: false,
+        error: err.message
+      };
+    }
+    current = await context(state);
+  }
+  if (pendingAlarmError) {
+    logIssue(state, 'alarms', 'Heartbeat unavailable. Check extension permissions and reload.');
+    await ensureHeartbeat();
+  }
+  prune(state, now);
+  const {
+    tab,
+    norm
+  } = current;
+  const commitOptions = {
+    all,
+    configuration: Boolean(msg),
+    previousKeys
+  };
+  if (!tab) {
+    endVisit(state);
+    if (current.reason === 'off') state.resume = {};
+    await schedule(state);
+    await commit(state, commitOptions);
+  } else {
+    activate(state, tab, norm.domain, now);
+    const decision = evaluate(state, norm.domain, now);
+    const over = decision.violations.length > 0;
+    // A failed quota write must never redirect a tab based on a rule that was not saved.
+    if (over) await commit(state, commitOptions);
+    const blocked = await enforce(state, tab, norm, now, decision);
+    if (blocked) endVisit(state);
+    if (over) {
+      await chrome.storage.local.set({
+        activeSession: state.activeSession,
+        resume: state.resume,
+        diagnostics: state.diagnostics,
+        notifiedToday: state.notifiedToday
+      });
+    } else await commit(state, commitOptions);
+  }
+  if (fresh || reason === 'heartbeat' || all) {
+    await purgeBlocks(now, ['CLEAR_HISTORY', 'RESET_ALL'].includes(msg?.type) || msg?.type === 'RESTORE' && msg.mode === 'replace', msg?.type === 'FORGET_SITE' ? msg.domain : null);
+  }
+  if (invalidateClock) await session.remove('fault');
+  invalidateClock = false;
+  await badge(state);
+  return {
+    ok: true,
+    credited,
+    ...result
+  };
+}
+
+async function diagnostics() {
+  const s = await getState();
+  const [heartbeat, limitAlarm, perms, bytesInUse, {
+    fault
+  }] = await Promise.all([chrome.alarms.get(HEARTBEAT_ALARM_NAME), chrome.alarms.get(LIMIT_ALARM_NAME), chrome.permissions.getAll(), chrome.storage.local.getBytesInUse(null), session.get('fault')]);
+  const idleState = await chrome.idle.queryState(s.settings.idleThresholdSeconds).catch(() => 'unknown');
+  const notifications = await chrome.notifications.getPermissionLevel().catch(() => 'unknown');
+  return {
+    ok: true,
+    fault,
+    notifications,
+    trackingEnabled: s.settings.trackingEnabled,
+    idleState,
+    idleThresholdSeconds: s.settings.idleThresholdSeconds,
+    heartbeatAlarmActive: Boolean(heartbeat),
+    heartbeatNextScheduled: heartbeat?.scheduledTime || 0,
+    limitAlarmActive: Boolean(limitAlarm),
+    activeSession: s.activeSession,
+    permissions: perms.permissions || [],
+    bytesInUse,
+    quotaBytes: chrome.storage.local.QUOTA_BYTES || 10485760,
+    dayCount: Object.keys(s.days).length,
+    limitCount: s.limits.length,
+    recentSessionCount: s.recentSessions.length,
+    anomalyCount: anomalies(s.days),
+    diagnostics: s.diagnostics
+  };
+}
+
+async function handle(m, sender, now) {
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('src/'))) {
+    return {
+      ok: false,
+      error: 'Unexpected message source.'
+    };
+  }
+  await initialize();
+  if (['GET_BLOCK', 'SNOOZE_LIMIT', 'RETURN_TO_SITE'].includes(m?.type)) {
+    const s = await readWorkingSet(now);
+    prune(s, now);
+    try {
+      return await blockAction(s, m, sender, now);
+    } catch {
+      return {
+        ok: false,
+        error: 'Pause page expired or limit changed. Reload or reopen the site.'
+      };
+    }
+  }
+  if (writes.has(m?.type)) {
+    if (m.type === 'REPAIR_DATA') await ensureHeartbeat();
+    const reply = await sync('edit', now, m);
+    if (m.type === 'REPAIR_DATA' && pendingAlarmError) return {
+      ok: false,
+      error: 'Heartbeat could not be restored.'
+    };
+    return reply;
+  }
+  switch (m?.type) {
+    case 'FLUSH_NOW':
+      return sync('flush', now);
+    case 'RUN_DIAGNOSTICS':
+      return diagnostics();
+    case 'TEST_NOTIFICATION':
+      try {
+        if ((await chrome.notifications.getPermissionLevel()) !== 'granted') throw new Error();
+        await chrome.notifications.create('sitepulse-test-' + now, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+          title: 'SitePulse test',
+          message: 'Test notification from SitePulse.'
+        });
+        return {
+          ok: true
+        };
+      } catch {
+        return {
+          ok: false,
+          error: 'Notifications unavailable.'
+        };
+      }
+    default:
+      return {
+        ok: false,
+        error: 'Unsupported action. Reload SitePulse.'
+      };
+  }
+}
+
+// MV3 requires listeners to be registered during initial script evaluation.
+function event(reason, closedId) {
+  const now = Date.now();
+  return serialize(async () => {
+    try {
+      await initialize();
+      if (closedId !== undefined) await forgetBlock(closedId);
+      if (reason === 'startup' || reason === 'installed') await ensureHeartbeat();
+      return await sync(reason, now);
+    } catch (error) {
+      return failure(error);
+    }
+  });
+}
+chrome.runtime.onInstalled.addListener(() => event('installed'));
+chrome.runtime.onStartup.addListener(() => event('startup'));
+chrome.tabs.onActivated.addListener(() => event('activation'));
+chrome.tabs.onRemoved.addListener(id => event('removed', id));
+chrome.tabs.onReplaced.addListener((_added, removed) => event('replaced', removed));
+chrome.tabs.onUpdated.addListener((id, change, tab) => {
+  const leftBlock = change.url && !change.url.startsWith(chrome.runtime.getURL('src/blocked/blocked.html'));
+  if (tab.active && ['url', 'audible', 'mutedInfo', 'discarded', 'status'].some(k => Object.hasOwn(change, k))) {
+    return event('tab-update', leftBlock ? id : undefined);
+  }
+  if (leftBlock) return serialize(() => forgetBlock(id)).catch(() => {});
+});
+chrome.windows.onFocusChanged.addListener(() => event('focus'));
+chrome.idle.onStateChanged.addListener(state => event('idle-' + state));
+chrome.alarms.onAlarm.addListener(({
+  name
+}) => {
+  if (name === HEARTBEAT_ALARM_NAME) return event('heartbeat');
+  if (name === LIMIT_ALARM_NAME) return event('limit');
+});
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const now = Date.now();
+  serialize(async () => {
+    try {
+      return await handle(message, sender, now);
+    } catch (error) {
+      return failure(error);
+    }
+  }).then(respond, () => respond({
+    ok: false,
+    error: 'Background action failed.'
+  }));
+  return true;
+});
+
+// Re-check the alarm even when a worker wakes for a non-tracking event.
+void serialize(ensureHeartbeat);
