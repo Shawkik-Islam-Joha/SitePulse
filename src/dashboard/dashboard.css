@@ -47,25 +47,43 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* Expressive Recap Promo Banner (matching screenshot 4) */
+/* Keep the card out of the layout until the local dismissal preference is known. */
+.recap-promo[hidden] { display: none; }
 .recap-promo {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-shrink: 0;
   width: 100%;
-  padding: 14px 15px;
-  border: none;
+  padding-right: 6px;
   border-radius: var(--shape-xl);
   background: linear-gradient(135deg, var(--md-sys-color-primary-container) 0%, var(--md-sys-color-tertiary-container) 100%);
   color: var(--md-sys-color-on-primary-container);
-  text-align: left;
-  cursor: pointer;
   overflow: hidden;
   box-shadow: var(--elevation-1);
   transition: transform var(--duration-fast) var(--ease-standard),
     filter var(--duration-fast) var(--ease-standard);
 }
+
+.recap-promo-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  padding: 14px 3px 14px 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.recap-promo-open:focus-visible { outline-offset: -4px; }
+.recap-promo .m3-icon-btn { color: inherit; z-index: 1; }
+.recap-periods { flex-wrap: wrap; border-radius: var(--shape-lg); }
+.recap-periods .segmented-btn { padding-inline: 10px; }
 
 .recap-promo::after {
   content: "";

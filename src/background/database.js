@@ -3,11 +3,11 @@ import { cutoffFor } from './retention.js';
 import { SCHEMA_VERSION, MAX_RECENT_SESSIONS } from '../shared/constants.js';
 import { createDefaultState, dayKey, DAY_PREFIX, historyKey, HISTORY_PREFIX, normalizeState } from '../shared/storage.js';
 import { checkSettings, checkCategory, checkLimit, readBackup, validHost, object } from '../shared/validation.js';
-import { getDayKey, isDomainExcluded, normalizeDomainInput, validDay } from '../shared/utils.js';
+import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
 import { idsOf, rebuild } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
-const config = ['retention', 'settings', 'categories', 'limits', 'domainCategories'];
-export const writes = new Set(['RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
+const config = ['dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
+export const writes = new Set(['DISMISS_RECAP', 'RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
 export const fullRead = new Set(['RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
 
 // Shard by local day so an alarm's read and write volume is independent of archive length.
@@ -111,7 +111,9 @@ export async function prepare() {
 function restore(state, msg, now) {
   const source = readBackup(msg.payload);
   if (msg.mode === 'replace') {
-    Object.assign(state, createDefaultState(), source);
+    // Dismissal belongs to this browser, independently of imported history.
+    const { dismissedRecapYear } = state;
+    Object.assign(state, createDefaultState(), source, { dismissedRecapYear });
     rebuild(state);
     return {
       skipped: 0
@@ -184,6 +186,12 @@ const stale = () => {
 export function applyCommand(s, m, now = Date.now()) {
   const ids = idsOf(s);
   switch (m.type) {
+    case 'DISMISS_RECAP':
+      if (!Number.isInteger(m.year) || m.year !== recapYear(now)) {
+        throw new Error('The recap season has changed. Refresh the dashboard.');
+      }
+      s.dismissedRecapYear = m.year;
+      break;
     case 'TOGGLE_TRACKING':
     case 'SETTINGS':
       {

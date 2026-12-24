@@ -12,9 +12,21 @@ import {
   getDayKey,
 } from '../../shared/utils.js';
 
-let recapPreset = 'year'; // 'day' | '7d' | 'month' | 'year'
+// A banner link pins its advertised year. Regular recap links default to this year.
+function recapPeriod(params, now) {
+  const current = String(now.getFullYear());
+  const previous = String(now.getFullYear() - 1);
+  const year = params.get('year');
+  const period = params.get('period');
+  const historical = year === previous;
+  const preset = year === current || historical || !['day', '7d', 'month'].includes(period)
+    ? 'year' : period;
+  const anchor = historical ? previous + '-12-31' : getDayKey(now);
+  const range = getDateRange(preset, anchor);
+  return { current, previous, historical, preset, range };
+}
 
-function exportRecapPng(ctx, range, agg, streak, masked=false) {
+function exportRecapPng(ctx, range, agg, streakText, masked=false) {
   const w = 1080;
   const h = 620;
   const c = document.createElement('canvas');
@@ -54,7 +66,7 @@ function exportRecapPng(ctx, range, agg, streak, masked=false) {
   g.fillStyle = s.onSurfaceVariant;
   g.font = '500 24px "Segoe UI", system-ui, sans-serif';
   g.fillText(
-    `${agg.totalSessions} sessions across ${agg.siteList.length} websites · ${streak}-day active streak`,
+    `${agg.totalSessions} sessions across ${agg.siteList.length} websites · ${streakText}`,
     64,
     228
   );
@@ -119,7 +131,8 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 export async function renderRecapView(root, ctx) {
-  const range = getDateRange(recapPreset, getDayKey());
+  const now = new Date();
+  const { current, previous, historical, preset, range } = recapPeriod(ctx.params, now);
   const agg = aggregateRange({
     daysMap: ctx.state.days,
     dayKeys: range.dayKeys,
@@ -128,30 +141,32 @@ export async function renderRecapView(root, ctx) {
     domainCategories: ctx.state.domainCategories,
     domainMeta: ctx.state.domainMeta,
   });
-  const streak = computeStreak(ctx.state.days);
+  const streak = preset === 'year'
+    ? computeStreak(ctx.state.days, 60_000, range.endKey, range.startKey)
+    : computeStreak(ctx.state.days);
+  const streakText = streak + (historical ? '-day year-end streak' : '-day active streak');
   const topCat = agg.categoryList[0] || null;
 
-  const seg = el(
-    'div',
-    { className: 'segmented' },
-    ...[
-      { id: 'day', label: 'Today' },
-      { id: '7d', label: 'Week' },
-      { id: 'month', label: 'Month' },
-      { id: 'year', label: String(new Date().getFullYear()) },
-    ].map((opt) =>
-      el(
-        'button',
-        {
-          className: `segmented-btn${recapPreset === opt.id ? ' active' : ''}`,
-          onClick: () => {
-            recapPreset = opt.id;
-            void ctx.refresh(true);
-          },
-        },
-        opt.label
-      )
-    )
+  const periods = [
+    { id: 'day', label: 'Today' },
+    { id: '7d', label: 'Week' },
+    { id: 'month', label: 'Month' },
+  ];
+  // Keep last year's recap accessible from the normal menu after dismissal.
+  if (historical || now.getMonth() === 0 || Object.keys(ctx.state.days).some(d => d.startsWith(previous + '-'))) {
+    periods.push({ id: 'year', label: previous });
+  }
+  periods.push({ id: 'year', label: current });
+  const seg = el('div', { className: 'segmented recap-periods', role: 'group', 'aria-label': 'Recap period' },
+    ...periods.map(({ id, label }) => {
+      const selected = id === preset && (id !== 'year' || label === range.label);
+      return el('button', {
+        type: 'button',
+        className: 'segmented-btn' + (selected ? ' active' : ''),
+        'aria-pressed': String(selected),
+        onClick: () => ctx.navigate('recap', id === 'year' ? { year: label } : { period: id }),
+      }, label);
+    })
   );
 
   root.appendChild(
@@ -173,7 +188,7 @@ export async function renderRecapView(root, ctx) {
           {
             className: 'm3-btn m3-btn-primary-tonal m3-btn-sm',
             disabled: agg.totalMs === 0,
-            onClick: () => exportRecapPng(ctx, range, agg, streak),
+            onClick: () => exportRecapPng(ctx, range, agg, streakText),
           },
           createIcon('image', 16),
           'Save PNG Card'
@@ -182,7 +197,7 @@ export async function renderRecapView(root, ctx) {
           className:'m3-btn m3-btn-outlined m3-btn-sm',
           title:'Omit website and category names. Usage times and counts remain visible.',
           disabled:agg.totalMs===0,
-          onClick:()=>exportRecapPng(ctx,range,agg,streak,true),
+          onClick:()=>exportRecapPng(ctx,range,agg,streakText,true),
         },'Save PNG without names')
       )
     )
@@ -200,12 +215,14 @@ export async function renderRecapView(root, ctx) {
         { className: 'recap-hero-summary' },
         agg.totalMs > 0
           ? `You logged ${agg.totalSessions} session${agg.totalSessions === 1 ? '' : 's'} across ${agg.siteList.length} website${agg.siteList.length === 1 ? '' : 's'}${topCat ? `, spending the most time in ${topCat.name} (${formatPercent(topCat.share, 0)})` : ''}.`
-          : 'No usage data recorded for this period yet. Keep browsing and check back soon!'
+          : historical
+            ? 'No saved usage for ' + previous + '. Only records still stored in this browser appear here.'
+            : 'No usage data recorded for this period yet. Keep browsing and check back soon!'
       ),
       el(
         'div',
         { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
-        el('span', { className: 'badge-pill badge-primary' }, createIcon('flame', 14), `${streak}-day streak`),
+        el('span', { className: 'badge-pill badge-primary' }, createIcon('flame', 14), streakText),
         agg.activeDays > 0
           ? el('span', { className: 'badge-pill badge-neutral' }, `${agg.activeDays} active day${agg.activeDays === 1 ? '' : 's'}`)
           : null,

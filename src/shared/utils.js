@@ -99,6 +99,14 @@ export function resolveCategoryId(domain, domainCategories = {}, validCategoryId
   return 'uncategorized';
 }
 
+// December and the following January promote the same local calendar year.
+export function recapYear(now = Date.now()) {
+  const date = new Date(now);
+  if (date.getMonth() === 11) return date.getFullYear();
+  if (date.getMonth() === 0) return date.getFullYear() - 1;
+  return null;
+}
+
 export function getDayKey(input = Date.now()) {
   const d = input instanceof Date ? input : new Date(input);
   const year = d.getFullYear();
@@ -515,16 +523,16 @@ export function aggregateRange({
   };
 }
 
-export function computeStreak(daysMap = {}, minMs = 60_000) {
+export function computeStreak(daysMap = {}, minMs = 60_000, endKey = getDayKey(), startKey = '') {
   let streak = 0;
-  let cursor = getDayKey();
+  let cursor = endKey;
   // If today has no usage yet, allow counting from yesterday so streak doesn't flash 0 at 8 AM
-  if ((daysMap[cursor]?.totalMs || 0) < minMs) {
+  if (cursor === getDayKey() && (daysMap[cursor]?.totalMs || 0) < minMs) {
     cursor = addDays(cursor, -1);
   }
   let guard = 0;
   const maxDays = Object.keys(daysMap).length;
-  while (guard <= maxDays) {
+  while (cursor >= startKey && guard <= maxDays) {
     if ((daysMap[cursor]?.totalMs || 0) >= minMs) {
       streak++;
       cursor = addDays(cursor, -1);

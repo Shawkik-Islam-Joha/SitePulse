@@ -28,13 +28,17 @@
         </button>
       </div>
 
-      <button id="recapPromoBtn" class="recap-promo" type="button">
-        <span class="recap-promo-icon" id="recapPromoIcon"></span>
-        <span class="recap-promo-text">
-          <strong id="recapPromoTitle">Check out your recap</strong>
-          <span id="recapPromoSub">Local insights &amp; trends</span>
-        </span>
-      </button>
+      <div id="recapPromo" class="recap-promo" hidden>
+        <button id="recapPromoBtn" class="recap-promo-open" type="button">
+          <span class="recap-promo-icon" id="recapPromoIcon"></span>
+          <span class="recap-promo-text">
+            <strong id="recapPromoTitle"></strong>
+            <span>Local insights &amp; trends</span>
+          </span>
+        </button>
+        <button id="dismissRecapBtn" class="m3-icon-btn m3-icon-btn-sm" type="button"
+          aria-label="Dismiss recap banner" title="Hide for this recap season"></button>
+      </div>
 
       <nav id="sidebarNav" class="sidebar-nav"></nav>
 

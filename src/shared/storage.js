@@ -40,6 +40,7 @@ export function createDefaultState() {
     domainMeta: {},
     days: {},
     limitHistory: {},
+    dismissedRecapYear: null,
     retention: { days: 0, checkedOn: '' },
     recentSessions: [],
     limits: [],
@@ -55,6 +56,7 @@ export function createDefaultState() {
 export function normalizeState(raw) {
   const state = createDefaultState();
   if (raw.schemaVersion > SCHEMA_VERSION) throw new Error('This data needs a newer version of SitePulse.');
+  if (Number.isInteger(raw.dismissedRecapYear)) state.dismissedRecapYear = raw.dismissedRecapYear;
   // Enable cleanup only for a recognized, locally confirmed policy.
   if (raw.schemaVersion === SCHEMA_VERSION && RETENTION_OPTIONS.includes(raw.retention?.days)
       && validDay(raw.retention.checkedOn)) {
@@ -160,6 +162,7 @@ async function change(type, fields = {}) {
   if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
   return result;
 }
+export const dismissRecap = year => change('DISMISS_RECAP', { year });
 export const previewRetention = days => change('RETENTION_PREVIEW', { days });
 export const applyRetention = token => change('RETENTION_APPLY', { token });
 export const cancelRetention = token => change('RETENTION_CANCEL', { token });

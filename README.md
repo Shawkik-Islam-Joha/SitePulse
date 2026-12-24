@@ -2,7 +2,7 @@
 
 SitePulse tracks time spent on websites in Chrome and Microsoft Edge. Review browsing patterns, set daily limits, and export your history without creating an account.
 
-**Version 1.2.0 · Release candidate · Manifest V3**
+**Version 1.2.1 · Release candidate · Manifest V3**
 Target browsers are Chrome 120+ and current desktop Edge. Firefox is not supported by this build. Native notifications, window focus, overnight tracking and installation still need verification on both target browsers.
 
 ## Features
@@ -25,6 +25,14 @@ Target browsers are Chrome 120+ and current desktop Edge. Firefox is not support
 ```sh
 git clone https://github.com/Shawkik-Islam-Joha/Sitepulse.git
 ```
+
+## Annual recap
+
+**Recap** stays in the sidebar all year. A seasonal banner opens the current year's recap in December and the previous year's recap in January. It is hidden from February through November. For example, December 2026 and January 2027 both open the 2026 recap. The dates follow the browser's local calendar.
+
+Use **×** to hide the banner for that entire season on this browser. It returns the following December. This preference survives browser restarts and backup imports. Factory Reset clears the preference. You can still select the previous year in **Recap** during January or whenever records from that year are available.
+
+Annual totals, the year-end streak and both PNG exports use the selected year's available records. The streak counts consecutive days with at least one recorded minute through December 31 for a completed year. If you use a short retention period, the recap can only include the history you have kept.
 
 ## History retention
 

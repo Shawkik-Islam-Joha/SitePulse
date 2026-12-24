@@ -1,8 +1,8 @@
 import { createBrandMark, createIcon } from '../shared/icons.js';
-import { getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
+import { dismissRecap, getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
 import { applyTheme, getActiveScheme } from '../shared/theme.js';
 import { disposeCharts } from '../shared/charts.js';
-import { clearEl, el, getFriendlyName, installErrorFeedback, showFailure, getDayKey } from '../shared/utils.js';
+import { clearEl, el, getFriendlyName, installErrorFeedback, showFailure, getDayKey, recapYear } from '../shared/utils.js';
 import { renderCategoriesView } from './views/categories.js';
 import { renderDiagnosticsView } from './views/diagnostics.js';
 import { renderLimitsView } from './views/limits.js';
@@ -28,6 +28,8 @@ let readToken=0;
 const dom = {
   brandMark: document.getElementById('sidebarBrandMark'),
   trackingToggle: document.getElementById('sidebarTrackingToggle'),
+  recapPromo: document.getElementById('recapPromo'),
+  dismissRecapBtn: document.getElementById('dismissRecapBtn'),
   recapPromoBtn: document.getElementById('recapPromoBtn'),
   recapPromoIcon: document.getElementById('recapPromoIcon'),
   recapPromoTitle: document.getElementById('recapPromoTitle'),
@@ -154,15 +156,64 @@ export function confirmDialog({ title, message, content, confirmLabel = 'Confirm
   });
 }
 
+function updateRecapBanner() {
+  const now = new Date();
+  const year = recapYear(now);
+  const hidden = !state || year === null || state.dismissedRecapYear === year;
+  const hadFocus = [dom.dismissRecapBtn, dom.recapPromoBtn].includes(document.activeElement);
+  dom.recapPromo.hidden = hidden;
+  if (hidden) {
+    if (hadFocus) dom.recapNav.focus();
+    return;
+  }
+  const title = (now.getMonth() === 0 ? 'Revisit your ' : 'Check out your ') + year + ' recap';
+  if (dom.recapPromoTitle.textContent !== title) dom.recapPromoTitle.textContent = title;
+  dom.recapPromo.dataset.year = String(year);
+}
+
+// Recheck local time on midnight and on return from sleep or a suspended tab.
+function watchRecapSeason() {
+  let timer;
+  function refresh() {
+    window.clearTimeout(timer);
+    updateRecapBanner();
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    timer = window.setTimeout(refresh, midnight - now + 50);
+  }
+  window.addEventListener('focus', refresh);
+  window.addEventListener('pageshow', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
+}
+
 function buildSidebarChrome() {
   document.addEventListener('click',()=>{
     dom.viewContainer.querySelector('.dropdown-menu')?.classList.add('hidden');
   });
   dom.brandMark.appendChild(createBrandMark(32));
   dom.recapPromoIcon.appendChild(createIcon('sparkles', 19));
-  dom.recapPromoTitle.textContent = `Check out your ${new Date().getFullYear()} recap`;
-
-  dom.recapPromoBtn.addEventListener('click', () => navigate('recap'));
+  dom.dismissRecapBtn.appendChild(createIcon('close', 17));
+  dom.recapPromoBtn.addEventListener('click', () => {
+    updateRecapBanner();
+    if (!dom.recapPromo.hidden) navigate('recap', { year: dom.recapPromo.dataset.year });
+  });
+  dom.dismissRecapBtn.addEventListener('click', async () => {
+    if (dom.recapPromo.hidden || dom.dismissRecapBtn.getAttribute('aria-busy') === 'true') return;
+    const year = Number(dom.recapPromo.dataset.year);
+    dom.dismissRecapBtn.setAttribute('aria-busy', 'true');
+    try {
+      await dismissRecap(year);
+      state.dismissedRecapYear = year;
+      updateRecapBanner();
+      showToast('Banner hidden. You can still open Recap from the sidebar.');
+    } catch (error) {
+      updateRecapBanner();
+      showFailure(error);
+    } finally {
+      dom.dismissRecapBtn.removeAttribute('aria-busy');
+    }
+  });
 
   clearEl(dom.nav);
   for (const item of NAV_ITEMS) {
@@ -177,6 +228,7 @@ function buildSidebarChrome() {
       createIcon(item.icon, 20),
       el('span', null, item.label)
     );
+    if (item.id === 'recap') dom.recapNav = btn;
     dom.nav.appendChild(btn);
   }
 
@@ -212,6 +264,7 @@ function updateActiveNav() {
 
 function updateSidebarStatus() {
   if (!state) return;
+  updateRecapBanner();
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
   clearEl(dom.liveStatus);
 
@@ -314,12 +367,16 @@ async function refreshStateAndView(scrollTop = false, render = true) {
 
 function handleRouteChange() {
   closeModal();
+  // A fast navigation must flush a queued storage update, especially after deletion.
+  const pendingRefresh = storageDebounce !== null;
   clearTimeout(storageDebounce);
+  storageDebounce = null;
   const { route, params } = parseHash();
   currentRoute = route;
   routeParams = params;
   updateActiveNav();
-  void renderCurrentView(true).then(()=>dom.viewContainer.focus({preventScroll:true}));
+  const render = pendingRefresh ? refreshStateAndView(true) : renderCurrentView(true);
+  void render.then(()=>dom.viewContainer.focus({preventScroll:true}));
 }
 
 let storageDebounce = null;
@@ -327,6 +384,7 @@ let storageDebounce = null;
 async function boot() {
   installErrorFeedback();
   buildSidebarChrome();
+  watchRecapSeason();
   const reply=await sendBgMessage({type:'FLUSH_NOW'});
   if (!reply.ok) showFailure(new Error(reply.error));
   state = await getState();
@@ -346,7 +404,12 @@ async function boot() {
   });
 
   onStorageChanged((changes) => {
-    const keys=Object.keys(changes);
+    if (changes.dismissedRecapYear) {
+      state.dismissedRecapYear = changes.dismissedRecapYear.newValue ?? null;
+      updateRecapBanner();
+    }
+    const keys=Object.keys(changes).filter(k => k !== 'dismissedRecapYear');
+    if (!keys.length) return;
     const dateChanged=getDayKey()!==refreshedDay;
     refreshedDay=getDayKey();
     const onlyRuntime=keys.every(k=>k.startsWith('day:') || k.startsWith('rules:') ||
@@ -355,6 +418,7 @@ async function boot() {
         keys.every(k=>['diagnostics','resume','recentSessions','notifiedToday'].includes(k))) return;
     clearTimeout(storageDebounce);
     storageDebounce=setTimeout(()=>{
+      storageDebounce = null;
       const editing=dom.modalRoot.childElementCount>0 || dom.viewContainer.querySelector('input:focus,select:focus');
       const keepView=onlyRuntime && (editing || ['settings','categories'].includes(currentRoute));
       void refreshStateAndView(false,!keepView);
