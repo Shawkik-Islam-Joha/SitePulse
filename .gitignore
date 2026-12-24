@@ -1,0 +1,33 @@
+# Private browsing data. Keep real exports outside the repository.
+[Ss]ite[Pp]ulse-[Bb]ackup*.json
+[Ss]ite[Pp]ulse-[Rr]estore*.json
+[Ss]ite[Pp]ulse-*.csv
+[Ss]ite[Pp]ulse-[Rr]ecap*.png
+backups/
+exports/
+private/
+browser-profiles/
+
+# Extension packaging, signing keys and local secrets
+*.pem
+*.key
+*.crx
+*.xpi
+*.zip
+.env
+.env.*
+!.env.example
+dist/
+build/
+_metadata/
+
+# Local test output and tools
+node_modules/
+coverage/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

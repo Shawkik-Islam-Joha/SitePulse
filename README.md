@@ -1,16 +1,35 @@
-# SitePulse 1.1.0
+# SitePulse
 
-A local website time tracker for desktop Chrome and Microsoft Edge, built with Manifest V3. This is an unpacked release candidate. Browser installation, native notifications, focus handling, and overnight behavior still need verification on the target devices.
+SitePulse tracks time spent on websites in Chrome and Microsoft Edge. Review browsing patterns, set daily limits, and export your history without creating an account.
 
-## Try the candidate safely
+**Version 1.1.0 · Release candidate · Manifest V3**
+Target browsers are Chrome 120+ and current desktop Edge. Firefox is not supported by this build. Native notifications, window focus, overnight tracking and installation still need verification on both target browsers.
 
-1. In version 1.0.0, open **Settings → Export JSON Backup**. Save a copy of the original extension folder too. Keep the backup private.
-2. Extract this archive to a new folder. Use a separate test browser profile so two running copies do not compete for the same tab.
-3. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, select **Load unpacked**, then select the folder that directly contains `manifest.json`. There is no build step.
-4. Pin SitePulse. Browse two ordinary web pages, switch between them, and open the popup to save a checkpoint. Review **Dashboard → Fix Problems**. Test a one-minute limit on a nonessential page. Strict mode disables snoozing.
-5. To bring data into a fresh profile, use **Settings → Backup import mode**. **Replace everything** restores backed-up preferences, exclusions, assignments, categories, limits, and history after confirmation. **Merge missing history** keeps current settings, keeps local site/day entries on overlap, skips excluded history, and adds missing entries and compatible rules. Merge does not reconstruct activity within an overlapping site/day.
+## Features
 
-The manifest specifies Chrome 120 or later. Use a current Chromium-based Edge. This package does not include a Firefox background-page build.
+- See today’s active site, session counts and time by website in the toolbar popup.
+- Explore hourly and daily trends, filter by category and compare date ranges.
+- Set site or category budgets for selected weekdays. Choose strict mode or a five-minute snooze.
+- Exclude domains, delete individual site histories and export a recap with names hidden.
+- Back up data as JSON or export a filtered CSV for analysis.
+
+## Install from GitHub
+
+1. Choose **Code → Download ZIP** on [GitHub](https://github.com/Shawkik-Islam-Joha/Sitepulse) and extract it to a permanent location. Alternatively, clone the repository with the command below.
+2. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
+3. Choose **Load unpacked** and select the folder containing `manifest.json`. A GitHub ZIP usually extracts to `Sitepulse-main`. A clone defaults to `Sitepulse`. No build step is required.
+4. Pin SitePulse, visit two websites and check the popup. Open **Dashboard → Fix Problems** if time does not appear.
+
+```sh
+git clone https://github.com/Shawkik-Islam-Joha/Sitepulse.git
+```
+
+## Restore a backup
+
+Export any current data before restoring. Under **Settings → Data & Privacy**, choose an import mode and select **Import JSON Backup**.
+
+- **Merge missing history** keeps existing settings and overlapping site/day records. It skips excluded sites. Use it to fill gaps.
+- **Replace everything** overwrites current history, preferences and rules with the backup after confirmation. Use it to restore a complete snapshot.
 
 ## Updating an existing unpacked copy
 
@@ -47,3 +66,15 @@ JSON and CSV exports identify domains. Regular PNG recap cards identify top site
 | favicon | Display icons using the browser’s extension favicon endpoint |
 
 A red exclamation mark reports a worker or storage interruption. Open **Fix Problems**. Export before repairing or clearing anything. Repair can recompute totals from surviving site records. It cannot recreate missing timestamps or lost browsing activity.
+
+## Development and feedback
+
+The extension runs directly from the repository. The worker lives in `src/background/`. The popup, dashboard and pause page have separate directories under `src/`. Shared code lives in `src/shared/`.
+
+After editing, reload the extension and reopen its pages. Check tab switching, idle handling, a one-minute limit and JSON restore in a disposable profile. Use synthetic history for tests and screenshots.
+
+[Report a bug](https://github.com/Shawkik-Islam-Joha/Sitepulse/issues) with the extension version, browser version, operating system, reproduction steps, expected behavior and actual behavior. Keep personal browsing records, backups, signing keys and full URLs out of public issues and commits.
+
+## License
+
+SitePulse is distributed under the [MIT License](LICENSE).
