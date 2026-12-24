@@ -1,0 +1,16 @@
+name: SitePulse release changed
+
+# Releases run in a tag context. Keep the website deployment on main so
+# Pages can keep its normal branch protections. No checkout or secrets here.
+on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Refresh the website from the latest published stable release."

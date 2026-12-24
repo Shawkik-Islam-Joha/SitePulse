@@ -1,0 +1,59 @@
+name: Publish SitePulse website
+
+on:
+  workflow_run:
+    workflows: ["SitePulse release changed"]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/sitepulse-*.yml"
+
+permissions: {}
+
+# Each build reads the current Latest release after it acquires the slot.
+# Older queued events cannot roll the site back to an earlier tag.
+concurrency:
+  group: sitepulse-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Shawkik-Islam-Joha/Sitepulse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      # Build only trusted main. Never execute code or consume artifacts from a release.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: website
+      - name: Check release selection and page rendering
+        run: python3 -B -m unittest discover -s website -v
+      - name: Resolve the current GitHub release and render the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B website/build.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/sitepulse
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: pages
+        uses: actions/deploy-pages@v4
