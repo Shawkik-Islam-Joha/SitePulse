@@ -1,5 +1,6 @@
+import { historyView } from '../../shared/limit-history.js';
 import { createIcon, createSiteAvatar } from '../../shared/icons.js';
-import { deleteLimit, toggleLimit, upsertLimit } from '../../shared/storage.js';
+import { getDayState, deleteLimit, toggleLimit, upsertLimit } from '../../shared/storage.js';
 import {
   el,
   formatDuration,
@@ -8,7 +9,7 @@ import {
   getFriendlyName,
   getLimitUsedMs,
   isLimitActiveOnDate,
-  normalizeDomainInput,
+  normalizeDomainInput, validDay, showFailure,
 } from '../../shared/utils.js';
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -229,6 +230,37 @@ function openLimitModal(ctx, existing = null) {
   });
 }
 
+function openHistory(ctx) {
+  const today = getDayKey();
+  const input = el('input', {
+    type: 'date', className: 'm3-input m3-input-sm',
+    'aria-label': 'Limit history date', max: today, value: today
+  });
+  const records = el('div', null, historyView(ctx.state, today));
+  let request = 0;
+  input.addEventListener('change', async () => {
+    const ticket = ++request;
+    const date = input.value;
+    if (!validDay(date) || date > today) {
+      records.textContent = 'Choose today or a previous date.';
+      return;
+    }
+    records.textContent = 'Loading…';
+    try {
+      const state = await getDayState([date]);
+      if (ticket === request) records.replaceChildren(historyView(state, date));
+    } catch (error) {
+      if (ticket !== request) return;
+      records.textContent = 'Could not read this date.';
+      showFailure(error);
+    }
+  });
+  ctx.openModal({
+    title: 'Limit history',
+    body: el('div', null, el('label', { className: 'settings-row' }, 'Review date', input), records)
+  });
+}
+
 export async function renderLimitsView(root, ctx) {
   const limits = ctx.state.limits || [];
   const todayKey = getDayKey();
@@ -249,6 +281,8 @@ export async function renderLimitsView(root, ctx) {
     el(
       'div',
       { className: 'toolbar-controls' },
+      el('button', { type: 'button', className: 'm3-btn m3-btn-outlined', onClick: () => openHistory(ctx) },
+        'Limit history'),
       el(
         'button',
         { className: 'm3-btn m3-btn-filled', onClick: () => openLimitModal(ctx, null) },

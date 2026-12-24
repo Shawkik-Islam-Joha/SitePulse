@@ -1086,3 +1086,14 @@ button[aria-busy="true"] { cursor: progress; }
   .modal-body { padding-inline: 14px; }
   .modal-backdrop { padding: 8px; }
 }
+
+.retention-review {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.retention-review p { margin: 0; }
+.retention-review summary { cursor: pointer; color: var(--md-sys-color-primary); }
+.retention-review .retention-dates { max-height: 8rem; overflow: auto; font-size: 13px; }
+.retention-review button { justify-self: start; }

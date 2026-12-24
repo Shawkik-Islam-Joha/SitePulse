@@ -1,3 +1,4 @@
+import { reviewExpired } from './retention.js';
 import { LIMIT_ALARM_NAME, MAX_DIAGNOSTIC_ERRORS } from '../shared/constants.js';
 import { formatDuration, getDayKey, getFriendlyName, getLimitUsedMs, isDomainExcluded, isLimitActiveOnDate, normalizeUrl, resolveCategoryId } from '../shared/utils.js';
 import { idsOf } from './records.js';
@@ -16,6 +17,10 @@ export function logIssue(s, scope, message) {
 export async function purgeBlocks(now, all = false, domain = null) {
   const values = await chrome.storage.session.get(null);
   const remove = Object.keys(values).filter(k => k.startsWith('block:') && (all || values[k]?.day !== getDayKey(now) || domain && values[k]?.domain === domain));
+  // A dashboard can close without a cancel message. Expire its list of dates too.
+  if (values.retentionReview && (all || reviewExpired(values.retentionReview, now))) {
+    remove.push('retentionReview');
+  }
   if (remove.length) await chrome.storage.session.remove(remove);
 }
 

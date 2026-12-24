@@ -1,3 +1,4 @@
+import { retentionCard } from './retention.js';
 import { MAX_BACKUP_BYTES, readBackup } from '../../shared/validation.js';
 import { MATERIAL_SEED_PRESETS } from '../../shared/constants.js';
 import { createIcon } from '../../shared/icons.js';
@@ -366,6 +367,13 @@ export async function renderSettingsView(root, ctx) {
   );
 
   // --- 4. Data & Privacy ---
+  async function exportBackup() {
+    const data = await exportAllData();
+    downloadTextFile('sitepulse-backup-' + getDayKey() + '.json', JSON.stringify(data), 'application/json');
+    ctx.showToast('JSON download requested');
+  }
+  stack.appendChild(retentionCard(ctx, exportBackup));
+
   const restoreMode=el('select',{className:'m3-select m3-select-sm','aria-label':'Backup import mode'},
     el('option',{value:'merge'},'Merge missing history'),
     el('option',{value:'replace'},'Replace everything')
@@ -387,8 +395,9 @@ export async function renderSettingsView(root, ctx) {
       const approved=await ctx.confirmDialog({
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
-          (replace?'This permanently replaces history, rules, exclusions and preferences. Export your current data first.'
-          :'Current settings and matching site/day records win. Excluded sites are skipped. New categories, rules and limits may be added.'),
+          Object.keys(preview.limitHistory).length+' dates with limit history. '+
+          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Export your current data first.'
+          :'Current settings and matching site/day records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
       });
@@ -409,7 +418,7 @@ export async function renderSettingsView(root, ctx) {
       'section',
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
-      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Exported files contain site names and usage times. Keep them private.'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, usage times and past limit settings. Keep them private.'),
       el(
         'div',
         { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' } },
@@ -418,11 +427,7 @@ export async function renderSettingsView(root, ctx) {
           {
             type: 'button',
             className: 'm3-btn m3-btn-primary-tonal m3-btn-sm',
-            onClick: async () => {
-              const data = await exportAllData();
-              downloadTextFile(`sitepulse-backup-${getDayKey()}.json`, JSON.stringify(data), 'application/json');
-              ctx.showToast('JSON download requested');
-            },
+            onClick: exportBackup,
           },
           createIcon('download', 16),
           'Export JSON Backup'
@@ -465,7 +470,7 @@ export async function renderSettingsView(root, ctx) {
             onClick: async () => {
               const ok = await ctx.confirmDialog({
                 title: 'Clear usage history?',
-                message: 'This removes history, sessions, pause links and visit metadata. Saved rules, exclusions, categories, limits and preferences remain.',
+                message: 'This removes usage, past limit revisions, sessions, pause links and visit metadata. Saved rules, exclusions, categories, limits and preferences remain.',
                 confirmLabel: 'Clear History',
                 danger: true,
               });

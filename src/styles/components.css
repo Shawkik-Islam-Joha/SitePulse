@@ -817,3 +817,25 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior:auto !important; }
 }
+
+/* The same read-only history fits the dashboard dialog and the narrow popup. */
+.rule-history,
+.history-cards,
+.history-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.rule-history { flex: none; padding: 8px 2px; }
+.history-rule {
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: var(--shape-lg);
+  background: var(--md-sys-color-surface-container-high);
+}
+.rule-history strong { font-size: 14px; color: var(--md-sys-color-on-surface); }
+.history-usage { color: var(--md-sys-color-primary); font-weight: 600; }

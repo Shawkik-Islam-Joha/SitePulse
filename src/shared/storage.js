@@ -1,6 +1,8 @@
-import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './constants.js';
+import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, RETENTION_OPTIONS, SCHEMA_VERSION } from './constants.js';
 import { validDay } from './utils.js';
 import { checkSettings, object, validHost } from './validation.js';
+export const HISTORY_PREFIX = 'rules:';
+export const historyKey = key => HISTORY_PREFIX + key;
 export const DAY_PREFIX = 'day:';
 export const dayKey = key => DAY_PREFIX + key;
 export function createEmptyDay() {
@@ -37,6 +39,8 @@ export function createDefaultState() {
     domainCategories: {},
     domainMeta: {},
     days: {},
+    limitHistory: {},
+    retention: { days: 0, checkedOn: '' },
     recentSessions: [],
     limits: [],
     snoozes: {},
@@ -51,6 +55,11 @@ export function createDefaultState() {
 export function normalizeState(raw) {
   const state = createDefaultState();
   if (raw.schemaVersion > SCHEMA_VERSION) throw new Error('This data needs a newer version of SitePulse.');
+  // Enable cleanup only for a recognized, locally confirmed policy.
+  if (raw.schemaVersion === SCHEMA_VERSION && RETENTION_OPTIONS.includes(raw.retention?.days)
+      && validDay(raw.retention.checkedOn)) {
+    state.retention = { days: raw.retention.days, checkedOn: raw.retention.checkedOn };
+  }
   if (object(raw.settings)) state.settings = checkSettings(raw.settings);
   if (Array.isArray(raw.categories) && raw.categories.length) state.categories = raw.categories.filter(c => object(c) && c.id && typeof c.name === 'string');
   if (!state.categories.some(c => c.id === 'uncategorized')) state.categories.push({
@@ -63,6 +72,10 @@ export function normalizeState(raw) {
     ...raw.days
   } : {};
   for (const [key, value] of Object.entries(raw)) {
+    if (key.startsWith(HISTORY_PREFIX) && Array.isArray(value) && value.length &&
+        validDay(key.slice(HISTORY_PREFIX.length))) {
+      state.limitHistory[key.slice(HISTORY_PREFIX.length)] = value;
+    }
     if (key.startsWith(DAY_PREFIX) && object(value) && validDay(key.slice(DAY_PREFIX.length))) {
       state.days[key.slice(DAY_PREFIX.length)] = value;
     }
@@ -87,7 +100,7 @@ export async function getState() {
 
 export async function getDayState(keys) {
   const fields = ['schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
-  const raw = await chrome.storage.local.get([...fields, ...keys.map(dayKey)]);
+  const raw = await chrome.storage.local.get([...fields, ...keys.map(dayKey), ...keys.map(historyKey)]);
   if (raw.schemaVersion !== SCHEMA_VERSION) return getState();
   return normalizeState(raw);
 }
@@ -99,6 +112,7 @@ export async function exportAllData() {
     domainCategories,
     days,
     recentSessions,
+    limitHistory,
     limits
   } = await getState();
   return {
@@ -110,6 +124,7 @@ export async function exportAllData() {
     domainCategories,
     days,
     recentSessions,
+    limitHistory,
     limits
   };
 }
@@ -145,6 +160,9 @@ async function change(type, fields = {}) {
   if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
   return result;
 }
+export const previewRetention = days => change('RETENTION_PREVIEW', { days });
+export const applyRetention = token => change('RETENTION_APPLY', { token });
+export const cancelRetention = token => change('RETENTION_CANCEL', { token });
 export const updateSettings = patch => change('SETTINGS', {
   patch
 });

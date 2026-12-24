@@ -1,3 +1,5 @@
+import { recordRules } from './history.js';
+import { approveRetention, cancelReview, previewRetention, retentionDue, sweep } from './retention.js';
 import { HEARTBEAT_ALARM_NAME, LIMIT_ALARM_NAME } from '../shared/constants.js';
 import { getState } from '../shared/storage.js';
 import { formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
@@ -138,9 +140,16 @@ async function badge(s) {
 }
 
 async function sync(reason, now, msg = null) {
-  const all = fullRead.has(msg?.type);
-  const state = all ? await getState() : await readWorkingSet(now);
+  const archiveEdit = fullRead.has(msg?.type) && msg.type !== 'RETENTION_APPLY';
+  let all = fullRead.has(msg?.type);
+  let state = all ? await getState() : await readWorkingSet(now);
+  if (!all && retentionDue(state, now)) {
+    state = await getState();
+    all = true;
+  }
   const previousKeys = all ? Object.keys(state.days) : [];
+  const previousHistory = all ? Object.keys(state.limitHistory) : [];
+  const touched = all && !archiveEdit ? new Set([getDayKey(now)]) : null;
   const fresh = reason === 'startup' || reason === 'installed' || invalidateClock;
   if (fresh) {
     state.activeSession = null;
@@ -158,11 +167,32 @@ async function sync(reason, now, msg = null) {
   const discard = ['CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'RESET_ACTIVE_SESSION'].includes(msg?.type)
     || (msg?.type === 'RESTORE' && msg.mode === 'replace');
   if (discard) state.activeSession = null;
+  const priorUsage = Boolean(state.days[getDayKey(now)]?.totalMs);
+  const startedAt = state.activeSession?.lastCheckpointTime;
   const credited = checkpoint(state, now);
+  if (credited && getDayKey(startedAt) !== getDayKey(now)) {
+    // A single interval can update both sides of local midnight.
+    touched?.add(getDayKey(startedAt));
+    recordRules(state, startedAt);
+  }
+  const ruleEdit = ['LIMIT', 'ENABLE_LIMIT', 'DELETE_LIMIT'].includes(msg?.type);
+  const recategorized = ['ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY', 'RESTORE'].includes(msg?.type);
+  if (!discard && msg?.type !== 'FORGET_SITE') recordRules(state, now, { priorUsage });
   let result = {};
   if (msg) {
     try {
-      result = applyCommand(state, msg);
+      result = msg.type === 'RETENTION_APPLY'
+        ? await approveRetention(state, msg, now)
+        : applyCommand(state, msg, now);
+      if (['CLEAR_HISTORY', 'RESET_ALL', 'RESTORE', 'FORGET_SITE'].includes(msg.type)) {
+        await session.remove('retentionReview');
+      }
+      if (!discard && msg.type !== 'FORGET_SITE') {
+        recordRules(state, now, {
+          edit: ruleEdit, recategorized,
+          priorUsage: Boolean(state.days[getDayKey(now)]?.totalMs)
+        });
+      }
     } catch (err) {
       return {
         ok: false,
@@ -176,6 +206,7 @@ async function sync(reason, now, msg = null) {
     await ensureHeartbeat();
   }
   prune(state, now);
+  if (all && retentionDue(state, now)) sweep(state, now);
   const {
     tab,
     norm
@@ -183,7 +214,9 @@ async function sync(reason, now, msg = null) {
   const commitOptions = {
     all,
     configuration: Boolean(msg),
-    previousKeys
+    previousKeys,
+    previousHistory,
+    touched
   };
   if (!tab) {
     endVisit(state);
@@ -279,6 +312,15 @@ async function handle(m, sender, now) {
     return reply;
   }
   switch (m?.type) {
+    case 'RETENTION_PREVIEW':
+      try {
+        return await previewRetention(await getState(), m.days, now);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    case 'RETENTION_CANCEL':
+      await cancelReview(m.token);
+      return { ok: true };
     case 'FLUSH_NOW':
       return sync('flush', now);
     case 'RUN_DIAGNOSTICS':

@@ -1,3 +1,4 @@
+import { historyView } from '../shared/limit-history.js';
 import { createBrandMark, createIcon, createSiteAvatar } from '../shared/icons.js';
 import {
   getDayState,
@@ -240,6 +241,10 @@ function renderStatsTab(agg) {
 }
 
 function renderLimitsTab() {
+  if (selectedDayKey !== getDayKey()) {
+    dom.content.appendChild(historyView(state, selectedDayKey));
+    return;
+  }
   const limits = state.limits || [];
   const dayData = state.days?.[selectedDayKey];
   const validCatIds = new Set(state.categories.map((c) => c.id));
@@ -439,7 +444,11 @@ async function boot() {
   if (!check.ok) showFailure(new Error(check.error));
   await refresh();
 
-  onStorageChanged(() => {
+  onStorageChanged(changes => {
+    // Do not reset the selected past revision on unrelated live checkpoints.
+    if (activeTab === 'limits' && selectedDayKey !== getDayKey() &&
+        !Object.keys(changes).some(k => ['day:' + selectedDayKey, 'rules:' + selectedDayKey,
+          'settings', 'categories', 'domainCategories', 'limits'].includes(k))) return;
     void refresh();
   });
 

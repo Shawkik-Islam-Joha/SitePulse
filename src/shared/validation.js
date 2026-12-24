@@ -63,9 +63,41 @@ function buckets(input) {
 }
 const sum = m => Object.values(m).reduce((a, b) => a + b, 0);
 
+// Historical targets may refer to categories that have since been deleted.
+// Never add these to current settings or use them for enforcement.
+function readHistory(input) {
+  requireValue(object(input), 'Missing limit history.');
+  const result = {};
+  for (const [date, revisions] of Object.entries(input)) {
+    requireValue(validDay(date) && Array.isArray(revisions) && revisions.length, 'Invalid limit history date.');
+    result[date] = revisions.map(revision => {
+      requireValue(object(revision) && Array.isArray(revision.rules) &&
+        typeof revision.tracking === 'boolean' && typeof revision.time === 'string' &&
+        (!Object.hasOwn(revision, 'partial') || typeof revision.partial === 'boolean') &&
+        /^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$/.test(revision.time), 'Invalid limit revision.');
+      const ids = new Set();
+      const rules = revision.rules.map(r => {
+        requireValue(object(r) && !ids.has(r.id) &&
+          (!Object.hasOwn(r, 'excluded') || (r.type === 'site' && typeof r.excluded === 'boolean')) &&
+          (r.type === 'site' ? r.label === r.target : safeId(r.target) &&
+            typeof r.label === 'string' && r.label.trim() && r.label.length <= 32) &&
+          (r.usedMs === null || integer(r.usedMs)), 'Invalid historical limit.');
+        ids.add(r.id);
+        const rule = { ...checkLimit(r, new Set([r.target])), label: r.label, usedMs: r.usedMs };
+        if (r.excluded) rule.excluded = true;
+        return rule;
+      });
+      const clean = { time: revision.time, tracking: revision.tracking, rules };
+      if (revision.partial) clean.partial = true;
+      return clean;
+    });
+  }
+  return result;
+}
+
 // Only copy documented fields. No active tab, icon URL, arbitrary metadata or transient lock is imported.
 export function readBackup(input) {
-  requireValue(object(input) && input.app === 'SitePulse' && [1, SCHEMA_VERSION].includes(input.schemaVersion), 'Choose a SitePulse backup with schema 1 or 2.');
+  requireValue(object(input) && input.app === 'SitePulse' && [1, 2, SCHEMA_VERSION].includes(input.schemaVersion), 'Choose a SitePulse backup with schema 1, 2 or 3.');
   requireValue(object(input.days) && object(input.domainCategories) && Array.isArray(input.recentSessions) && Array.isArray(input.limits) && Array.isArray(input.categories) && input.recentSessions.length <= MAX_RECENT_SESSIONS, 'Incomplete backup.');
   requireValue(object(input.settings) && typeof input.settings.trackingEnabled === 'boolean'
     && Array.isArray(input.settings.excludedDomains), 'Backup is missing tracking or privacy preferences.');
@@ -124,6 +156,7 @@ export function readBackup(input) {
     categories,
     domainCategories,
     limits,
+    limitHistory: input.schemaVersion >= 3 ? readHistory(input.limitHistory) : {},
     days,
     recentSessions
   };

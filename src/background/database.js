@@ -1,19 +1,21 @@
+import { forgetRuleHistory } from './history.js';
+import { cutoffFor } from './retention.js';
 import { SCHEMA_VERSION, MAX_RECENT_SESSIONS } from '../shared/constants.js';
-import { createDefaultState, dayKey, DAY_PREFIX, normalizeState } from '../shared/storage.js';
+import { createDefaultState, dayKey, DAY_PREFIX, historyKey, HISTORY_PREFIX, normalizeState } from '../shared/storage.js';
 import { checkSettings, checkCategory, checkLimit, readBackup, validHost, object } from '../shared/validation.js';
 import { getDayKey, isDomainExcluded, normalizeDomainInput, validDay } from '../shared/utils.js';
 import { idsOf, rebuild } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
-const config = ['settings', 'categories', 'limits', 'domainCategories'];
-export const writes = new Set(['SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
-export const fullRead = new Set(['RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
+const config = ['retention', 'settings', 'categories', 'limits', 'domainCategories'];
+export const writes = new Set(['RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
+export const fullRead = new Set(['RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
 
 // Shard by local day so an alarm's read and write volume is independent of archive length.
 export async function readWorkingSet(now) {
-  const raw = await chrome.storage.local.get([...runtime, ...config, 'schemaVersion', dayKey(getDayKey(now))]);
+  const raw = await chrome.storage.local.get([...runtime, ...config, 'schemaVersion', dayKey(getDayKey(now)), historyKey(getDayKey(now))]);
   const last = raw.activeSession?.lastCheckpointTime;
   if (Number.isFinite(last) && getDayKey(last) !== getDayKey(now)) {
-    Object.assign(raw, await chrome.storage.local.get(dayKey(getDayKey(last))));
+    Object.assign(raw, await chrome.storage.local.get([dayKey(getDayKey(last)), historyKey(getDayKey(last))]));
   }
   return normalizeState(raw);
 }
@@ -21,7 +23,9 @@ export async function readWorkingSet(now) {
 export async function commit(state, {
   all = false,
   configuration = false,
-  previousKeys = []
+  previousKeys = [],
+  previousHistory = [],
+  touched = null
 } = {}) {
   const patch = {};
   for (const k of runtime) patch[k] = state[k];
@@ -35,10 +39,17 @@ export async function commit(state, {
     });
     // Null obsolete shards in the SAME set as the replacement. Physical cleanup can be retried.
     for (const key of previousKeys) if (!state.days[key]) patch[dayKey(key)] = null;
+    for (const key of previousHistory) if (!state.limitHistory[key]) patch[historyKey(key)] = null;
   }
-  for (const [key, value] of Object.entries(state.days)) patch[dayKey(key)] = value;
+  // A daily retention scan only needs to write changed days and tombstones.
+  for (const [key, value] of Object.entries(state.days)) {
+    if (!touched || touched.has(key)) patch[dayKey(key)] = value;
+  }
+  for (const [key, value] of Object.entries(state.limitHistory)) {
+    if (!touched || touched.has(key)) patch[historyKey(key)] = value;
+  }
   await chrome.storage.local.set(patch);
-  const obsolete = Object.keys(patch).filter(k => k.startsWith(DAY_PREFIX) && patch[k] === null);
+  const obsolete = Object.keys(patch).filter(k => (k.startsWith(DAY_PREFIX) || k.startsWith(HISTORY_PREFIX)) && patch[k] === null);
   if (obsolete.length) await chrome.storage.local.remove(obsolete).catch(() => {});
 }
 
@@ -48,6 +59,16 @@ export async function prepare() {
   } = await chrome.storage.local.get('schemaVersion');
   if (schemaVersion > SCHEMA_VERSION) throw new Error('Newer SitePulse data detected. Update the extension.');
   if (schemaVersion === SCHEMA_VERSION) return;
+  if (schemaVersion === 2) {
+    // 1.1 already uses day shards. Leave them in place. No retention or backfill.
+    await chrome.storage.local.set({
+      schemaVersion: SCHEMA_VERSION,
+      retention: createDefaultState().retention,
+      activeSession: null,
+      resume: {}
+    });
+    return;
+  }
   const raw = await chrome.storage.local.get(null);
   if (object(raw.settings)) {
     raw.settings.excludedDomains = Array.isArray(raw.settings.excludedDomains) ? raw.settings.excludedDomains.map(normalizeDomainInput).filter(Boolean) : [];
@@ -87,7 +108,7 @@ export async function prepare() {
   });
 }
 
-function restore(state, msg) {
+function restore(state, msg, now) {
   const source = readBackup(msg.payload);
   if (msg.mode === 'replace') {
     Object.assign(state, createDefaultState(), source);
@@ -109,20 +130,36 @@ function restore(state, msg) {
     ...source.domainCategories,
     ...state.domainCategories
   };
+  const cutoff = cutoffFor(state.retention.days, now);
+  const localDates = new Set([...Object.keys(state.days), ...Object.keys(state.limitHistory)]);
+  const partialDates = new Set();
   const accepted = new Set();
   let skipped = 0;
   for (const [date, day] of Object.entries(source.days)) {
+    if (date < cutoff) {
+      skipped += Object.keys(day.sites).length;
+      continue;
+    }
     const local = state.days[date] ??= {
       sites: {}
     };
     for (const [host, value] of Object.entries(day.sites)) {
       if (Object.hasOwn(local.sites, host) || isDomainExcluded(host, state.settings.excludedDomains)) {
+        partialDates.add(date);
         skipped++;
         continue;
       }
       local.sites[host] = value;
       accepted.add(date + '/' + host);
     }
+  }
+  // Keep local records intact on overlap. Never graft a different profile's
+  // historical totals onto a partial day or reintroduce an excluded hostname.
+  for (const [date, revisions] of Object.entries(source.limitHistory)) {
+    if (date < cutoff || localDates.has(date) || partialDates.has(date)) continue;
+    if (revisions.some(rev => rev.rules.some(r =>
+      r.type === 'site' && isDomainExcluded(r.target, state.settings.excludedDomains)))) continue;
+    state.limitHistory[date] = revisions;
   }
   const ids = new Set(state.recentSessions.map(r => r.id));
   state.recentSessions.push(...source.recentSessions.filter(r => accepted.has(r.dayKey + '/' + r.domain) && !ids.has(r.id)));
@@ -144,7 +181,7 @@ function resetRuleState(s, id) {
 const stale = () => {
   throw new Error('This item has changed. Reopen it and try again.');
 };
-export function applyCommand(s, m) {
+export function applyCommand(s, m, now = Date.now()) {
   const ids = idsOf(s);
   switch (m.type) {
     case 'TOGGLE_TRACKING':
@@ -236,9 +273,10 @@ export function applyCommand(s, m) {
       rebuild(s);
       break;
     case 'RESTORE':
-      return restore(s, m);
+      return restore(s, m, now);
     case 'FORGET_SITE':
       if (!validHost(m.domain)) throw new Error('Invalid website.');
+      forgetRuleHistory(s, m.domain);
       for (const day of Object.values(s.days)) {
         if (day?.sites) delete day.sites[m.domain];
       }
@@ -253,6 +291,7 @@ export function applyCommand(s, m) {
     case 'CLEAR_HISTORY':
       Object.assign(s, {
         days: {},
+        limitHistory: {},
         domainMeta: {},
         recentSessions: [],
         activeSession: null,

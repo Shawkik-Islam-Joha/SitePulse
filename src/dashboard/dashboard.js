@@ -128,7 +128,7 @@ export function closeModal() {
   clearEl(dom.modalRoot);
 }
 
-export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger = false }) {
+export function confirmDialog({ title, message, content, confirmLabel = 'Confirm', danger = false }) {
   return new Promise((resolve) => {
     let resolved = false;
     const finish = (val) => {
@@ -139,7 +139,7 @@ export function confirmDialog({ title, message, confirmLabel = 'Confirm', danger
     };
     openModal({
       title,
-      body: el('p', { style: { margin: '0', fontSize: '14px', lineHeight: '1.5', color: 'var(--md-sys-color-on-surface-variant)' } }, message),
+      body: content ?? el('p', { style: { margin: '0', fontSize: '14px', lineHeight: '1.5', color: 'var(--md-sys-color-on-surface-variant)' } }, message),
       footer: [
         el('button', { className: 'm3-btn m3-btn-text', onClick: () => finish(false) }, 'Cancel'),
         el('button', { className: `m3-btn ${danger ? 'm3-btn-danger' : 'm3-btn-filled'}`, onClick: () => finish(true) }, confirmLabel),
@@ -349,7 +349,7 @@ async function boot() {
     const keys=Object.keys(changes);
     const dateChanged=getDayKey()!==refreshedDay;
     refreshedDay=getDayKey();
-    const onlyRuntime=keys.every(k=>k.startsWith('day:') ||
+    const onlyRuntime=keys.every(k=>k.startsWith('day:') || k.startsWith('rules:') ||
       ['activeSession','resume','recentSessions','notifiedToday','diagnostics','snoozes'].includes(k));
     if (onlyRuntime && currentRoute!=='diagnostics' && !dateChanged &&
         keys.every(k=>['diagnostics','resume','recentSessions','notifiedToday'].includes(k))) return;

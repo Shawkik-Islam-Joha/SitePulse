@@ -2,7 +2,7 @@
 
 SitePulse tracks time spent on websites in Chrome and Microsoft Edge. Review browsing patterns, set daily limits, and export your history without creating an account.
 
-**Version 1.1.0 · Release candidate · Manifest V3**
+**Version 1.2.0 · Release candidate · Manifest V3**
 Target browsers are Chrome 120+ and current desktop Edge. Firefox is not supported by this build. Native notifications, window focus, overnight tracking and installation still need verification on both target browsers.
 
 ## Features
@@ -11,6 +11,8 @@ Target browsers are Chrome 120+ and current desktop Edge. Firefox is not support
 - Explore hourly and daily trends, filter by category and compare date ranges.
 - Set site or category budgets for selected weekdays. Choose strict mode or a five-minute snooze.
 - Exclude domains, delete individual site histories and export a recap with names hidden.
+- Review past limits by date and compare revisions after editing a rule.
+- Keep all history by default, or choose a rolling window of 30, 90 or 365 days.
 - Back up data as JSON or export a filtered CSV for analysis.
 
 ## Install from GitHub
@@ -24,18 +26,34 @@ Target browsers are Chrome 120+ and current desktop Edge. Firefox is not support
 git clone https://github.com/Shawkik-Islam-Joha/Sitepulse.git
 ```
 
+## History retention
+
+**Settings → History retention** starts at **Keep everything**. A new installation or upgrade from 1.0 or 1.1 never enables automatic deletion. Choose **Last 30 days**, **Last 90 days** or **Last 365 days** and select **Review change**. Check the cutoff, expand the affected dates and export a JSON backup before confirming. Cancel or press Escape to leave your current policy in place. A review expires after ten minutes, at local midnight or when another preview supersedes it.
+
+Today counts as one day. For example, on 24 December a 30-day window keeps 25 November through 24 December. Confirmation immediately removes earlier daily records, recent visits and limit revisions. SitePulse checks again on its first tracking event each local day, including after sleep or while tracking is paused. It uses the browser's local date, so check the system clock before enabling deletion.
+
+Changing to **Keep everything** stops future cleanup. Widening a window cannot bring deleted data back. Saved settings, assignments, exclusions, active rules, downloaded backups and browser history are separate from usage cleanup.
+
+## Review past limits
+
+Open **Dashboard → Usage Limits → Limit history** and choose a date. You can also open the popup's limits tab and move to a past date. Historical records are read-only. Live controls apply to today.
+
+SitePulse saves the local observation time, target, name, schedule, warning, threshold, strict mode, status and cumulative daily usage. Use the revision menu to compare changes within one day. Earlier revisions show the daily total at the time of a change. The latest revision shows the last recorded total. Do not sum the revisions. A category rename, removal or reassignment on a later day does not rewrite earlier records. The history records configured rules and usage, without a log of every warning, snooze or redirect.
+
+Days with usage from before the upgrade are labeled **Estimate only** when no rule record exists. These estimates use current rules. **Partial history** means the first recorded rule set came after some of that day's usage. Days with no records are shown separately. Deleting a site's history removes its past site limits and hides category totals that may include its activity. Deliberately saved current limits remain.
+
 ## Restore a backup
 
-Export any current data before restoring. Under **Settings → Data & Privacy**, choose an import mode and select **Import JSON Backup**.
+Version 1.2 exports schema 3 JSON with limit history and accepts SitePulse backup schemas 1, 2 and 3. The automatic deletion setting stays local to this browser. Export any current data before restoring. Under **Settings → Data & Privacy**, choose an import mode and select **Import JSON Backup**.
 
-- **Merge missing history** keeps existing settings and overlapping site/day records. It skips excluded sites. Use it to fill gaps.
-- **Replace everything** overwrites current history, preferences and rules with the backup after confirmation. Use it to restore a complete snapshot.
+- **Merge missing history** keeps existing settings and overlapping site/day records. It skips excluded sites and data outside the local retention window. Historical rule sets are imported only for complete new dates, to avoid mixing different timelines. Use it to fill gaps.
+- **Replace everything** overwrites current history, preferences and rules with the backup after confirmation. Automatic deletion turns off. Re-enable it after checking restored dates. Use this mode to restore a complete snapshot.
 
 ## Updating an existing unpacked copy
 
 Back up before changing files. After testing in a separate profile, close all old SitePulse tabs and popups. To keep the existing unpacked extension ID, update the original folder in place, then choose **Reload** on the existing extension card. A different folder can get a different extension ID and separate storage. Do not uninstall the original to update it.
 
-The worker moves v1 usage into one storage key per day and clears legacy full URL and favicon metadata. It preserves valid site time, category assignments, settings, limits and recent sessions. An ambiguous or malformed legacy site record can halt migration. A newer schema is left alone. If the upgrade fails, preserve both data and files. The old build cannot read v2 day keys. Use your pre-upgrade v1 backup in a separate clean v1 profile for rollback. Never repeatedly merge that backup in version 1.0.0.
+Upgrading from 1.1 preserves existing daily storage keys. Upgrading from 1.0 moves usage into daily keys and removes legacy URL and favicon metadata. Ambiguous or malformed legacy records can halt migration. Newer schemas are left alone. For rollback, keep your previous extension files and a backup made by that version. Earlier releases cannot open schema 3. Restore the pre-upgrade backup in a clean profile running its matching version.
 
 ## Tracking and limits
 
@@ -48,7 +66,7 @@ The worker moves v1 usage into one storage key per day and clears legacy full UR
 
 ## Privacy
 
-SitePulse stores domain names, activity times and counts, settings, categories and rules in local extension storage. It asks the browser for local favicons and uses initials as a fallback. It has no content scripts, host permissions, telemetry, or backend. Its pages restrict images and network connections by content security policy.
+SitePulse stores domain names, activity times and counts, settings, categories and dated rule revisions in local extension storage. A pending retention review temporarily holds dates and counts in browser session storage. It asks the browser for local favicons and uses initials as a fallback. It has no content scripts, host permissions, telemetry, or backend. Its pages restrict images and network connections by content security policy.
 
 For a paused page, the complete web destination, with credentials stripped, is temporarily held in browser session storage to support a return after snoozing. It is removed on use, departure, tab closure, applicable history deletion, a later date cleanup or browser restart. The pause address contains a random reference. The regular dashboard deep link can include a domain and day. Browser history and previously downloaded backups are separate from SitePulse storage.
 

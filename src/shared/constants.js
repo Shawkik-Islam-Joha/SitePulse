@@ -1,5 +1,6 @@
 export const APP_NAME = 'SitePulse';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+export const RETENTION_OPTIONS = Object.freeze([0, 30, 90, 365]);
 export const MAX_RECENT_SESSIONS = 500;
 export const MAX_DIAGNOSTIC_ERRORS = 25;
 export const HEARTBEAT_ALARM_NAME = 'sitepulse-heartbeat';
