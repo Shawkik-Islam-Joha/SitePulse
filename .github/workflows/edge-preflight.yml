@@ -18,7 +18,8 @@ jobs:
           python3 tools/edge/package.py
           sha256sum build/*.zip
           python3 -m zipfile -e build/*.zip "$RUNNER_TEMP/sitepulse"
-          mkdir captures
+          mkdir captures "$RUNNER_TEMP/edge-home"
+          cp -R "$RUNNER_TEMP/sitepulse" "$RUNNER_TEMP/edge-home/000-SitePulse"
       - name: Check public listing links independently of the extension
         continue-on-error: true
         run: |
@@ -36,7 +37,7 @@ jobs:
         id: edge
         continue-on-error: true
         run: |
-          xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & node tools/edge/preflight.mjs "$RUNNER_TEMP/sitepulse" msedge'
+          xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & HOME="$RUNNER_TEMP/edge-home" node tools/edge/preflight.mjs "$RUNNER_TEMP/edge-home/000-SitePulse" msedge'
       - name: Collect Chromium evidence if Edge could not run
         if: steps.edge.outcome == 'failure'
         run: |

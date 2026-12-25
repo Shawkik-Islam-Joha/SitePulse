@@ -54,18 +54,22 @@ try {
     for (let i=0;i<40 && xdo('getactivewindow')===before;i++) await delay(200);
     assert.notEqual(xdo('getactivewindow'),before,'Expected a native folder picker');
     console.log('Folder picker:',xdo('getactivewindow','getwindowname'));
-    await delay(500);
-    xdo('key','ctrl+l');
-    await delay(250);
-    xdo('key','ctrl+a');
-    xdo('type','--clearmodifiers','--delay','25',root);
-    await delay(1000);
+    // The disposable home has one package folder sorted before standard folders.
+    // GTK can leave Open disabled if a path is entered in the Recent view.
+    const chooser=xdo('getactivewindow');
+    const geometry=Object.fromEntries(xdo('getwindowgeometry','--shell',chooser)
+      .split('\n').map(pair=>pair.split('=')));
+    const click=(x,y)=>{
+      assert.equal(xdo('getactivewindow'),chooser);
+      xdo('mousemove','--window',chooser,String(x),String(y),'click','1');
+    };
+    await delay(550);
+    xdo('key','alt+Home');
+    await delay(900);
+    click(245,85);
+    await delay(400);
     execFileSync('scrot',['captures/90-picker.png']);
-    xdo('key','Return');
-    await delay(800);
-    if (xdo('getactivewindow')!==before && !context.pages().some(p=>p.url().includes('/welcome/'))) {
-      xdo('key','Return');
-    }
+    click(Number(geometry.WIDTH)-50,Number(geometry.HEIGHT)-23);
     await opened;
     await delay(2500);
     if (!context.pages().some(p=>p.url().includes('/welcome/'))) {
