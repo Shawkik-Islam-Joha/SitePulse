@@ -39,8 +39,22 @@ try {
     await manager.bringToFront();
     const developer = manager.getByText('Developer mode', {exact:true}).first();
     await developer.waitFor();
-    const load = manager.getByText('Load unpacked', {exact:true}).first();
-    if (!(await load.isVisible())) await developer.click();
+    const load = manager.getByRole('button', {name:/load unpacked/i}).first();
+    const controls = manager.getByRole('switch',{name:/developer mode/i})
+      .or(manager.getByRole('checkbox',{name:/developer mode/i}))
+      .or(manager.getByRole('button',{name:/developer mode/i}));
+    if (!(await load.isVisible())) {
+      if (await controls.count()) await controls.first().click();
+      else await developer.click();
+    }
+    await delay(600);
+    if (!(await load.isVisible())) {
+      console.log('Edge controls:', (await manager.locator('body').ariaSnapshot()).slice(0,2200));
+      const parent = developer.locator('..');
+      console.log('Developer mode control:', (await parent.evaluate(el=>el.outerHTML)).slice(0,950));
+      const toggle=parent.locator('..').locator('[role=switch],input[type=checkbox],button,fluent-switch').first();
+      if (await toggle.isVisible()) await toggle.click();
+    }
     await load.waitFor();
     const xdo = (...args) => execFileSync('xdotool',args,{encoding:'utf8'}).trim();
     const before = xdo('getactivewindow');

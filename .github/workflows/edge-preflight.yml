@@ -22,7 +22,7 @@ jobs:
       - name: Set up the disposable desktop
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xdotool openbox
+          sudo apt-get install -y --no-install-recommends xdotool openbox
           npm install --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
           microsoft-edge --version
       - name: Test in Microsoft Edge
