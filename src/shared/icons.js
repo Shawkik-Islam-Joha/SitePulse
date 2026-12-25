@@ -1,3 +1,4 @@
+import { fileIcon } from './local-files.js';
 import { getDeterministicTint } from './theme.js';
 import { el } from './utils.js';
 
@@ -5,6 +6,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Clean, Material-Symbols-inspired 24x24 vector paths
 const ICON_PATHS = {
+  folder: ['M3 5h7l2 2h9v12H3z'],
   dashboard: [
     'M4 13h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1z',
     'M4 21h6a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1z',
@@ -236,6 +238,11 @@ export function createSiteAvatar(domain, _unusedIcon = '', friendlyName = '', si
     },
   });
 
+  const icon = fileIcon(domain);
+  if (icon) {
+    wrap.appendChild(createIcon(icon, Math.round(size * 0.58)));
+    return wrap;
+  }
   const letterSpan = el('span', { className: 'site-avatar-letter' }, initial);
   wrap.appendChild(letterSpan);
 

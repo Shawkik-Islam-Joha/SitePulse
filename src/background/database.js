@@ -2,7 +2,7 @@ import { forgetRuleHistory } from './history.js';
 import { cutoffFor } from './retention.js';
 import { SCHEMA_VERSION, MAX_RECENT_SESSIONS } from '../shared/constants.js';
 import { createDefaultState, dayKey, DAY_PREFIX, historyKey, HISTORY_PREFIX, normalizeState } from '../shared/storage.js';
-import { checkSettings, checkCategory, checkLimit, readBackup, validHost, object } from '../shared/validation.js';
+import { checkSettings, checkCategory, checkLimit, readBackup, validHost, validActivity, object } from '../shared/validation.js';
 import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
 import { idsOf, rebuild } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
@@ -115,6 +115,7 @@ function restore(state, msg, now) {
     const { dismissedRecapYear } = state;
     // A backup can pause tracking, but cannot opt a paused browser back in.
     if (!state.settings.trackingEnabled) source.settings.trackingEnabled = false;
+    source.settings.trackLocalFiles = state.settings.trackLocalFiles;
     Object.assign(state, createDefaultState(), source, { dismissedRecapYear });
     rebuild(state);
     return {
@@ -285,7 +286,7 @@ export function applyCommand(s, m, now = Date.now()) {
     case 'RESTORE':
       return restore(s, m, now);
     case 'FORGET_SITE':
-      if (!validHost(m.domain)) throw new Error('Invalid website.');
+      if (!validActivity(m.domain)) throw new Error('Invalid history item.');
       forgetRuleHistory(s, m.domain);
       for (const day of Object.values(s.days)) {
         if (day?.sites) delete day.sites[m.domain];

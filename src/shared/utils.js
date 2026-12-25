@@ -1,3 +1,4 @@
+import { LOCAL_FILES, isLocalFile, fileLabel } from './local-files.js';
 import { BUILTIN_DOMAIN_CATEGORY_RULES, FRIENDLY_NAMES } from './constants.js';
 
 // Use the browser's URL parser for visits, typed limits, and exclusions alike.
@@ -52,6 +53,7 @@ export function isDomainExcluded(domain, excludedDomains = []) {
 
 export function getFriendlyName(domain, domainMeta = {}) {
   if (!domain) return 'Unknown';
+  if (isLocalFile(domain)) return fileLabel(domain);
   const custom = domainMeta?.[domain]?.displayName;
   if (custom) return custom;
   if (Object.hasOwn(FRIENDLY_NAMES, domain)) return FRIENDLY_NAMES[domain];
@@ -68,6 +70,7 @@ export function getFriendlyName(domain, domainMeta = {}) {
 
 export function resolveCategoryId(domain, domainCategories = {}, validCategoryIds = null) {
   if (!domain) return 'uncategorized';
+  if (isLocalFile(domain)) return LOCAL_FILES.id;
   const isValid = (id) => !validCategoryIds || validCategoryIds.has(id);
 
   // 1. Exact manual override
@@ -364,13 +367,16 @@ export function aggregateRange({
 }) {
   const validCategoryIds = new Set(categories.map((c) => c.id));
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
+  // A report-only category, never a website assignment or limit target.
+  categoryMap.set(LOCAL_FILES.id, LOCAL_FILES);
   const query = (filterQuery || '').trim().toLowerCase();
 
   const matchesSite = (domain, catId) => {
     if (filterCategory && filterCategory !== 'all' && catId !== filterCategory) return false;
     if (query) {
       const friendly = getFriendlyName(domain, domainMeta).toLowerCase();
-      if (!domain.includes(query) && !friendly.includes(query)) return false;
+      if (!domain.includes(query) && !friendly.includes(query) &&
+          !(isLocalFile(domain) && LOCAL_FILES.name.toLowerCase().includes(query))) return false;
     }
     return true;
   };
@@ -464,6 +470,13 @@ export function aggregateRange({
         share: totalMs > 0 ? (s.ms / totalMs) * 100 : 0,
       }));
 
+    const fileTypes = siteList.filter(row => isLocalFile(row.domain)).length;
+    const websites = siteList.length - fileTypes;
+    const activityCount = [
+      websites && `${websites} website${websites === 1 ? '' : 's'}`,
+      fileTypes && `${fileTypes} file type${fileTypes === 1 ? '' : 's'}`
+    ].filter(Boolean).join(' and ') || '0 websites';
+
     const categoryList = Array.from(categoryAcc.entries())
       .filter(([, ms]) => ms > 0)
       .map(([catId, ms]) => {
@@ -499,6 +512,8 @@ export function aggregateRange({
       hourlySessions,
       dailySeries,
       siteList,
+      hasLocalFiles: fileTypes > 0,
+      activityCount,
       categoryList,
       peakHour,
       busiestDay: busiestDay && busiestDay.ms > 0 ? busiestDay : null,
@@ -557,6 +572,7 @@ export function escapeCsvCell(value) {
 export function buildCsvFromRange(daysMap, dayKeys, categories, domainCategories, domainMeta) {
   const validCategoryIds = new Set(categories.map((c) => c.id));
   const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
+  categoryMap.set(LOCAL_FILES.id, LOCAL_FILES.name);
   const rows = [['Date', 'Domain', 'Website Name', 'Category', 'Duration (seconds)', 'Duration', 'Sessions', 'Longest Session (seconds)']];
 
   for (const dk of dayKeys) {
@@ -567,7 +583,7 @@ export function buildCsvFromRange(daysMap, dayKeys, categories, domainCategories
       const catId = resolveCategoryId(domain, domainCategories, validCategoryIds);
       rows.push([
         dk,
-        domain,
+        isLocalFile(domain) ? '' : domain,
         getFriendlyName(domain, domainMeta),
         categoryMap.get(catId) || 'Uncategorized',
         Math.round((stats?.ms || 0) / 1000),

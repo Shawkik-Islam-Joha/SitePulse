@@ -1,7 +1,12 @@
 name: Edge store preflight
 on:
   push:
-    branches: [release/edge-1.2.2]
+    branches: [main]
+    paths:
+      - "manifest.json"
+      - "src/**"
+      - "tools/edge/**"
+      - ".github/workflows/edge-preflight.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +18,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check local file privacy and timing
+        run: node --test tools/edge/local-files.test.mjs
       - name: Package and extract exactly what will ship
         run: |
           python3 tools/edge/package.py

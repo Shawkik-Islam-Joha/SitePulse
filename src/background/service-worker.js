@@ -1,3 +1,4 @@
+import { isLocalFile, localFileKey } from '../shared/local-files.js';
 import { recordRules } from './history.js';
 import { approveRetention, cancelReview, previewRetention, retentionDue, sweep } from './retention.js';
 import { HEARTBEAT_ALARM_NAME, LIMIT_ALARM_NAME } from '../shared/constants.js';
@@ -107,6 +108,12 @@ async function context(state) {
       return {
         reason: 'unfocused'
       };
+    }
+    if (tab.url?.startsWith('file:')) {
+      const key = state.settings.trackLocalFiles && localFileKey(tab.url);
+      if (!key) return { reason: 'ignored' };
+      // Drop the raw tab at the classification boundary.
+      return { tab: { id: tab.id, windowId: tab.windowId }, norm: { domain: key } };
     }
     const norm = normalizeUrl(tab.url);
     if (!norm.isTrackable || isDomainExcluded(norm.domain, state.settings.excludedDomains)) return {
@@ -218,9 +225,18 @@ async function sync(reason, now, msg = null) {
     previousHistory,
     touched
   };
+  if (!state.settings.trackLocalFiles) {
+    if (isLocalFile(state.activeSession?.domain)) state.activeSession = null;
+    for (const key of Object.keys(state.resume)) if (isLocalFile(key)) delete state.resume[key];
+  }
   if (!tab) {
     endVisit(state);
     if (current.reason === 'off') state.resume = {};
+    await schedule(state);
+    await commit(state, commitOptions);
+  } else if (isLocalFile(norm.domain)) {
+    // Only websites can create a pause-page return URL or limit notification.
+    activate(state, tab, norm.domain, now);
     await schedule(state);
     await commit(state, commitOptions);
   } else {

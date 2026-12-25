@@ -66,9 +66,9 @@ function exportRecapPng(ctx, range, agg, streakText, masked=false) {
   g.fillStyle = s.onSurfaceVariant;
   g.font = '500 24px "Segoe UI", system-ui, sans-serif';
   g.fillText(
-    `${agg.totalSessions} sessions across ${agg.siteList.length} websites · ${streakText}`,
+    `${agg.totalSessions} sessions · ${masked ? agg.siteList.length + ' entries' : agg.activityCount} · ${streakText}`,
     64,
-    228
+    228, 952
   );
 
   // Top 3 websites cards
@@ -86,7 +86,7 @@ function exportRecapPng(ctx, range, agg, streakText, masked=false) {
 
     g.fillStyle = s.onSurface;
     g.font = '700 25px "Segoe UI", system-ui, sans-serif';
-    const displayName = masked ? 'Website '+(i+1) : site.name.length > 16 ? site.name.slice(0, 15) + '…' : site.name;
+    const displayName = masked ? 'Activity '+(i+1) : site.name.length > 16 ? site.name.slice(0, 15) + '…' : site.name;
     g.fillText(displayName, x + 26, y + 84,248);
 
     g.fillStyle = s.onSurfaceVariant;
@@ -177,7 +177,7 @@ export async function renderRecapView(root, ctx) {
         'div',
         { className: 'page-title-group' },
         el('h1', { className: 'page-title' }, 'Your Recap'),
-        el('p', { className: 'page-subtitle' }, 'These figures come from SitePulse records. For sharing, you can hide site and category names.')
+        el('p', { className: 'page-subtitle' }, 'These figures come from SitePulse records. For sharing, you can hide site, file type and category names.')
       ),
       el(
         'div',
@@ -195,7 +195,7 @@ export async function renderRecapView(root, ctx) {
         ),
         el('button',{
           className:'m3-btn m3-btn-outlined m3-btn-sm',
-          title:'Omit website and category names. Usage times and counts remain visible.',
+          title:'Omit website, file type and category names. Usage times and counts remain visible.',
           disabled:agg.totalMs===0,
           onClick:()=>exportRecapPng(ctx,range,agg,streakText,true),
         },'Save PNG without names')
@@ -214,7 +214,7 @@ export async function renderRecapView(root, ctx) {
         'p',
         { className: 'recap-hero-summary' },
         agg.totalMs > 0
-          ? `You logged ${agg.totalSessions} session${agg.totalSessions === 1 ? '' : 's'} across ${agg.siteList.length} website${agg.siteList.length === 1 ? '' : 's'}${topCat ? `, spending the most time in ${topCat.name} (${formatPercent(topCat.share, 0)})` : ''}.`
+          ? `You logged ${agg.totalSessions} session${agg.totalSessions === 1 ? '' : 's'} across ${agg.activityCount}${topCat ? `, spending the most time in ${topCat.name} (${formatPercent(topCat.share, 0)})` : ''}.`
           : historical
             ? 'No saved usage for ' + previous + '. Only records still stored in this browser appear here.'
             : 'No usage data recorded for this period yet. Keep browsing and check back soon!'
@@ -295,7 +295,7 @@ export async function renderRecapView(root, ctx) {
         )
       )
     );
-    root.appendChild(el('section', null, el('h2', { className: 'section-label' }, 'Top Websites'), podium));
+    root.appendChild(el('section', null, el('h2', { className: 'section-label' }, agg.hasLocalFiles ? 'Top sites and file types' : 'Top Websites'), podium));
   }
 
   // Hourly Rhythm Chart

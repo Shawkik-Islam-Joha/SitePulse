@@ -239,11 +239,22 @@ export async function renderSettingsView(root, ctx) {
       el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Tracking & Display'),
       createSwitchRow({
         title: 'Website tracking',
-        desc: 'Save website names, visits and time locally. Pausing also stops limit enforcement.',
+        desc: 'Save website names, visits and time in this browser. Pausing stops all timers and limits.',
         checked: s.trackingEnabled,
         onChange: async (next) => {
           await updateSettings({ trackingEnabled: next });
           ctx.showToast(next ? 'Tracking enabled' : 'Tracking paused');
+          await ctx.refresh(false);
+        },
+      }),
+      createSwitchRow({
+        title: 'Track local files',
+        desc: 'Group time in local tabs by file type, such as PDF or video. Requires website tracking. Filenames, paths and titles are never saved. Turning this off keeps past totals.',
+        checked: s.trackLocalFiles,
+        onChange: async (next) => {
+          await updateSettings({ trackLocalFiles: next });
+          ctx.showToast(!next ? 'Local file tracking off' : s.trackingEnabled
+            ? 'Local file tracking on' : 'Local files will count when tracking resumes');
           await ctx.refresh(false);
         },
       }),
@@ -396,14 +407,14 @@ export async function renderSettingsView(root, ctx) {
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
           Object.keys(preview.limitHistory).length+' dates with limit history. '+
-          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays paused. Export your current data first.'
-          :'Current settings and matching site/day records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
+          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays paused. Your local file switch stays unchanged. Export your current data first.'
+          :'Current settings and matching daily activity records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
       });
       if (approved) {
         const result=await importAllData(parsed,replace?'replace':'merge');
-        ctx.showToast(replace?'Restored backup':'Backup merged. Skipped '+result.skipped+' site/day records.');
+        ctx.showToast(replace?'Restored backup':'Backup merged. Skipped '+result.skipped+' daily activity records.');
         await ctx.refresh(true);
       }
     } catch (err) {
@@ -418,7 +429,7 @@ export async function renderSettingsView(root, ctx) {
       'section',
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
-      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, usage times and past limit settings. Keep them private.'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times and past limit settings. Keep them private.'),
       el('a', { href: '../welcome/welcome.html', target: '_blank', rel: 'noopener noreferrer',
         style: { display: 'inline-block', marginBottom: '16px', color: 'var(--md-sys-color-primary)' } },
         'Review privacy and tracking choices'),

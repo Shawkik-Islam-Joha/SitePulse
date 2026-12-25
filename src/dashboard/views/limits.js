@@ -1,3 +1,4 @@
+import { isLocalFile } from '../../shared/local-files.js';
 import { historyView } from '../../shared/limit-history.js';
 import { createIcon, createSiteAvatar } from '../../shared/icons.js';
 import { getDayState, deleteLimit, toggleLimit, upsertLimit } from '../../shared/storage.js';
@@ -19,7 +20,7 @@ function openLimitModal(ctx, existing = null) {
   const initialMins = Math.round((existing?.limitMs || 30 * 60_000) / 60_000);
   const selectedDays = new Set(existing?.daysOfWeek?.length ? existing.daysOfWeek : [0, 1, 2, 3, 4, 5, 6]);
 
-  const knownDomains = [...new Set(Object.values(ctx.state.days).flatMap(day=>Object.keys(day?.sites||{})))].sort().slice(0,1000);
+  const knownDomains = [...new Set(Object.values(ctx.state.days).flatMap(day=>Object.keys(day?.sites||{})))].filter(key => !isLocalFile(key)).sort().slice(0,1000);
   const domainInput = el('input', {
     type: 'text',
     className: 'm3-input',

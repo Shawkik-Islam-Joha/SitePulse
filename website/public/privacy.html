@@ -10,16 +10,19 @@
 <button class="menu-btn round" aria-label="Toggle navigation" aria-expanded="false" aria-controls="main-nav"><svg class="icon menu" aria-hidden="true"><use href="#i-menu"/></svg><svg class="icon close" aria-hidden="true"><use href="#i-close"/></svg></button></div></header><main id="main" class="article">
 <div class="eyebrow">SitePulse extension</div>
 <h1>Privacy policy</h1><p class="lead">SitePulse keeps your browsing records in your browser profile. The extension has no account system, analytics service, or backend that receives your history.</p>
-<p>On a fresh install of SitePulse v1.2.2 for Microsoft Edge or Chrome, tracking stays off until you enable it. Closing the welcome tab leaves it off. Existing installations keep their preference. Pausing stops new timing and limit enforcement. Restoring a backup while paused leaves tracking off in v1.2.2.</p>
+<p>On a fresh install of SitePulse v1.2.2 or later for Microsoft Edge or Chrome, tracking stays off until you enable it. Closing the welcome tab leaves it off. Existing installations keep their preference. Pausing stops new timing and limit enforcement. Restoring a backup while paused leaves tracking off.</p>
 <h2>What the extension uses</h2>
 <p>The browser provides tab events that can include URLs. When tracking is enabled, SitePulse reads the active tab’s address to identify its website and apply limits. It stores domain names, time spent, hourly totals, visit counts, recent session times, settings, exclusions, categories, and limit revisions and diagnostics in local extension storage. InPrivate windows and internal browser pages are excluded. SitePulse does not read page content, sell your information, or upload browsing records.</p>
 <p>SitePulse counts one eligible tab at a time. By default, a non-muted audible tab in the last focused browser window can keep counting while you use another app. You can disable this in Settings.</p>
+<h2>Optional local files in v1.3.0</h2>
+<p><strong>Settings → Tracking &amp; Display → Track local files</strong> is off by default, including on upgrade. Both tracking switches must be on. When a local file is open in an eligible browser tab, SitePulse checks the file extension in memory and groups time and sessions by type (PDF, HTML, image, video, audio, text or other). It does not save local filenames, paths, addresses or tab titles, read file contents, scan folders or monitor other apps. Website limits do not apply to local files.</p>
+<p>File types and timing can appear in the dashboard, exports and recaps. Turning this option off keeps past totals. Open a file type in Dashboard and choose <strong>Delete history</strong> to erase its records. Importing a backup cannot enable local file tracking.</p>
 <h2>Temporary information</h2>
 <p>To return you to a page after a snooze, SitePulse temporarily stores its full destination URL, including any path, query or fragment, with embedded credentials removed, in browser session storage. The address on the pause screen uses a random reference. The stored destination is removed on use, departure, tab closure, applicable history deletion, later date cleanup, or browser restart.</p>
 <p>Retention previews temporarily store affected dates and counts in session storage. Dashboard links can contain a domain and date. Limit notifications may show a website or category name.</p>
 <h2>Permissions</h2>
 <dl>
-<dt>Tabs</dt><dd>Identify the active website and pause a matching tab at its limit.</dd>
+<dt>Tabs</dt><dd>Identify the active website, pause a site at its limit and, if enabled in v1.3.0, identify the local file type.</dd>
 <dt>Storage</dt><dd>Save local records, preferences, and temporary session information.</dd>
 <dt>Idle and alarms</dt><dd>Pause when you’re away, update time totals, and check limits.</dd>
 <dt>Notifications</dt><dd>Show limit reminders and notification tests.</dd>
@@ -29,7 +32,7 @@
 <ul><li>Pause tracking in the popup or exclude a domain in Settings. Exclusions cover subdomains and leave earlier records intact.</li>
 <li>Use <strong>Website Details → Delete history</strong> to remove one hostname’s records, or <strong>Clear Usage History</strong> to remove all usage and historical revisions while keeping your current rules.</li>
 <li>History stays until you delete it by default. You can opt into a rolling 30, 90, or 365 days. Confirming the preview immediately deletes older records. The recent list holds up to 500 visits.</li>
-<li><strong>Factory Reset</strong> removes saved usage and settings and turns tracking off in v1.2.2. In v1.2.1, reset turns tracking on.</li></ul>
+<li><strong>Factory Reset</strong> removes saved usage and settings and turns tracking off in v1.2.2 and later. In v1.2.1, reset turns tracking on.</li></ul>
 <h2>Backups and sharing</h2>
 <p>JSON and CSV files include domain names. The standard recap image shows top websites and categories. <strong>Save PNG without names</strong> hides those labels but keeps usage totals, rankings, and counts. Review exports before sharing. Clearing SitePulse data leaves downloaded files and the browser’s own history untouched.</p>
 <h2>This website</h2>

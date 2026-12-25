@@ -1,3 +1,4 @@
+import { isLocalFile, LOCAL_FILES } from '../../shared/local-files.js';
 import { CHART_SERIES_COLORS_DARK, CHART_SERIES_COLORS_LIGHT } from '../../shared/constants.js';
 import { disposeCharts, renderMiniBarChart, renderPieChart, renderUsageChart } from '../../shared/charts.js';
 import { createIcon, createSiteAvatar } from '../../shared/icons.js';
@@ -136,11 +137,12 @@ function openSessionsModal(ctx, range, agg) {
 }
 
 function openSiteDetailModal(ctx, site, range) {
+  const local = isLocalFile(site.domain);
   const existingLimit = (ctx.state.limits || []).find(
     (l) => l.type === 'site' && l.target === site.domain
   );
 
-  const catSelect = el(
+  const catSelect = local ? null : el(
     'select',
     { className:'m3-select m3-select-sm','aria-label':'Website category' },
     el('option', { value: '__auto__' }, 'Auto-detect category'),
@@ -148,7 +150,7 @@ function openSiteDetailModal(ctx, site, range) {
       el('option', { value: c.id, selected: c.id === ctx.state.domainCategories[site.domain] }, c.name)
     )
   );
-  catSelect.addEventListener('change', async () => {
+  catSelect?.addEventListener('change', async () => {
     await setDomainCategory(site.domain, catSelect.value);
     ctx.showToast(`Category updated for ${site.name}`);
     await ctx.refresh(true);
@@ -180,7 +182,7 @@ function openSiteDetailModal(ctx, site, range) {
         'div',
         { className: 'domain-cell-text', style: { flex: '1' } },
         el('div', { style: { fontSize: '18px', fontWeight: '700' } }, site.name),
-        el('div', { className: 'domain-cell-sub' }, site.domain)
+        el('div', { className: 'domain-cell-sub' }, local ? 'All sessions for this file type. No filenames or paths saved.' : site.domain)
       ),
       catSelect
     ),
@@ -214,7 +216,12 @@ function openSiteDetailModal(ctx, site, range) {
     )
   );
 
-  const footer = [
+  const footer = local ? [
+    el('button', {
+      className: 'm3-btn m3-btn-text',
+      onClick: () => { ctx.closeModal(); ctx.navigate('settings'); }
+    }, 'Tracking settings')
+  ] : [
     el(
       'button',
       {
@@ -260,25 +267,29 @@ function openSiteDetailModal(ctx, site, range) {
       },
       existingLimit ? 'Edit Limit' : 'Set 30m Limit'
     ),
+  ];
+  footer.push(
     el('button',{
       className:'m3-btn m3-btn-text',
       onClick:async()=>{
         const confirmed=await ctx.confirmDialog({
-          title:'Delete history for '+site.domain+'?',
-          message:'Remove all recorded time and sessions for this exact domain across every date. Saved rules stay in place. Future visits can still be recorded.',
+          title:'Delete history for '+(local ? site.name : site.domain)+'?',
+          message: local
+            ? 'Remove all time and sessions for this file type across every date. This leaves your files and tracking preference unchanged.'
+            : 'Remove all recorded time and sessions for this exact domain across every date. Saved rules stay in place. Future visits can still be recorded.',
           confirmLabel:'Delete history',
           danger:true,
         });
         if (!confirmed) return;
         await forgetSite(site.domain);
-        ctx.showToast('Website history deleted');
+        ctx.showToast(local ? 'File type history deleted' : 'Website history deleted');
         await ctx.refresh(true);
       }
     },'Delete history'),
     el('button', { className: 'm3-btn m3-btn-filled', onClick: () => ctx.closeModal() }, 'Done'),
-  ];
+  );
 
-  ctx.openModal({ title: 'Website Details', body, footer, wide: true });
+  ctx.openModal({ title: local ? 'Local Files' : 'Website Details', body, footer, wide: true });
   requestAnimationFrame(() => miniCanvas.isConnected && renderMiniBarChart(miniCanvas, chartItems, { scheme: ctx.scheme, height: 136 }));
 }
 
@@ -324,7 +335,12 @@ function openCustomRangeModal(ctx) {
 export async function renderOverviewView(root, ctx) {
   if (ui.anchorKey===ui.today) ui.anchorKey=getDayKey();
   ui.today=getDayKey();
-  if (ui.filterCategory!=='all' && !ctx.state.categories.some(c=>c.id===ui.filterCategory)) ui.filterCategory='all';
+  const filters = [...ctx.state.categories];
+  if (ctx.state.settings.trackLocalFiles ||
+      Object.values(ctx.state.days).some(day => day.categories?.[LOCAL_FILES.id])) {
+    filters.push(LOCAL_FILES);
+  }
+  if (ui.filterCategory !== 'all' && !filters.some(c => c.id === ui.filterCategory)) ui.filterCategory = 'all';
   if (!ui.chartType) {
     ui.chartType = ctx.state.settings.defaultChartType || 'line';
   }
@@ -388,7 +404,7 @@ export async function renderOverviewView(root, ctx) {
     'select',
     { className: 'm3-select m3-select-sm', 'aria-label': 'Filter by category' },
     el('option', { value: 'all', selected: ui.filterCategory === 'all' }, 'All Categories'),
-    ...ctx.state.categories.map((c) =>
+    ...filters.map((c) =>
       el('option', { value: c.id, selected: ui.filterCategory === c.id }, c.name)
     )
   );
@@ -433,7 +449,7 @@ export async function renderOverviewView(root, ctx) {
         },
       },
       createIcon('download', 17),
-      'Export visible sites as CSV'
+      agg.hasLocalFiles ? 'Export visible activity as CSV' : 'Export visible sites as CSV'
     ),
     el(
       'button',
@@ -673,7 +689,8 @@ export async function renderOverviewView(root, ctx) {
   const searchInput = el('input', {
     type: 'search',
     className: 'm3-input m3-input-sm',
-    'aria-label':'Search websites', placeholder: 'Search websites…',
+    'aria-label': unfilteredAgg.hasLocalFiles ? 'Search websites and file types' : 'Search websites',
+    placeholder: unfilteredAgg.hasLocalFiles ? 'Search activity…' : 'Search websites…',
     value: ui.searchQuery,
   });
   let searchTimer = null;
@@ -689,7 +706,7 @@ export async function renderOverviewView(root, ctx) {
 
   const sortSelect = el(
     'select',
-    { className: 'm3-select m3-select-sm', 'aria-label': 'Sort websites' },
+    { className: 'm3-select m3-select-sm', 'aria-label': unfilteredAgg.hasLocalFiles ? 'Sort activity' : 'Sort websites' },
     el('option', { value: 'time', selected: ui.sortBy === 'time' }, 'Sort: Time'),
     el('option', { value: 'sessions', selected: ui.sortBy === 'sessions' }, 'Sort: Sessions'),
     el('option', { value: 'name', selected: ui.sortBy === 'name' }, 'Sort: Name')
@@ -712,14 +729,14 @@ export async function renderOverviewView(root, ctx) {
         'div',
         { className: 'empty-state' },
         el('div', { className: 'empty-state-icon' }, createIcon('globe', 26)),
-        el('h3', { className: 'empty-state-title' }, 'No websites recorded yet'),
+        el('h3', { className: 'empty-state-title' }, ctx.state.settings.trackLocalFiles ? 'No activity recorded yet' : 'No websites recorded yet'),
         el(
           'p',
           { className: 'empty-state-desc' },
           ui.filterCategory !== 'all' || ui.searchQuery
             ? 'Try clearing your search or category filter.'
             : ctx.state.settings.trackingEnabled
-              ? 'Visit a website to start recording time.'
+              ? ctx.state.settings.trackLocalFiles ? 'Visit a website or open a local file in this browser.' : 'Visit a website to start recording time.'
               : 'Turn on the SitePulse switch to save website names, visits and time in this browser.'
         )
       )
@@ -772,7 +789,7 @@ export async function renderOverviewView(root, ctx) {
 
   if (sortedSites.length>ui.pageSize) siteListEl.appendChild(el('button',{
     className:'m3-btn m3-btn-tonal',onClick:()=>{ui.pageSize+=60;void renderView()}
-  },'Show more sites'));
+  },agg.hasLocalFiles ? 'Show more' : 'Show more sites'));
   const usageListCard = el(
     'section',
     { className: 'm3-card usage-list-card' },
@@ -780,7 +797,7 @@ export async function renderOverviewView(root, ctx) {
       'div',
       { className: 'card-head' },
       el('h3', { className: 'card-title' }, 'Your Usage'),
-      el('span', { className: 'badge-pill badge-neutral tabular' }, `${sortedSites.length} site${sortedSites.length === 1 ? '' : 's'}`)
+      el('span', { className: 'badge-pill badge-neutral tabular' }, agg.activityCount)
     ),
     el(
       'div',
@@ -804,7 +821,7 @@ export async function renderOverviewView(root, ctx) {
     el(
       'div',
       { className: 'm3-card pie-card' },
-      el('h4', { className: 'card-title', style: { textAlign: 'center' } }, 'Website Usage'),
+      el('h4', { className: 'card-title', style: { textAlign: 'center' } }, agg.hasLocalFiles ? 'Activity by site or file type' : 'Website Usage'),
       el(
         'div',
         { className: 'pie-card-body' },
@@ -907,7 +924,7 @@ export async function renderOverviewView(root, ctx) {
     renderPieChart(sitePieCanvas, sitePieLegend, siteSlices, {
       scheme: ctx.scheme,
       donutRatio: 0,
-      emptyText: 'No websites yet',
+      emptyText: 'No activity yet',
       onSliceClick: (slice) => {
         if (slice.site) openSiteDetailModal(ctx, slice.site, range);
       },

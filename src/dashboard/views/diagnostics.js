@@ -1,6 +1,6 @@
 import { createIcon } from '../../shared/icons.js';
 import { sendBgMessage } from '../../shared/storage.js';
-import { el, formatBytes, formatDuration } from '../../shared/utils.js';
+import { el, formatBytes, formatDuration, getFriendlyName } from '../../shared/utils.js';
 
 function statusPill(level, text) {
   const cls = level === 'ok' ? 'badge-success' : level === 'warn' ? 'badge-warning' : 'badge-error';
@@ -32,7 +32,7 @@ export async function renderDiagnosticsView(root, ctx) {
       badge: report.fault ? 'Interrupted' : report.trackingEnabled ? 'Enabled' : 'Paused',
       desc: report.fault || (report.trackingEnabled
         ? report.activeSession?.domain
-          ? `Currently tracking ${report.activeSession.domain}${report.activeSession.pausedReason ? ` (paused: ${report.activeSession.pausedReason})` : ''}.`
+          ? `Currently tracking ${getFriendlyName(report.activeSession.domain)}${report.activeSession.pausedReason ? ` (paused: ${report.activeSession.pausedReason})` : ''}.`
           : 'Listening for active browser tabs.'
         : 'Tracking is off. Use the SitePulse switch to start recording website time.'),
     },

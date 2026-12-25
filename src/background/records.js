@@ -1,7 +1,8 @@
+import { isLocalFile } from '../shared/local-files.js';
 import { MAX_RECENT_SESSIONS, MAX_CHECKPOINT_GAP_MS } from '../shared/constants.js';
 import { createEmptyDay } from '../shared/storage.js';
 import { generateId, getDayKey, resolveCategoryId, splitDurationByHour, validDay } from '../shared/utils.js';
-import { object, validHost } from '../shared/validation.js';
+import { object, validActivity } from '../shared/validation.js';
 export const idsOf = s => new Set(s.categories.map(c => c.id));
 const zero = () => new Array(24).fill(0);
 const amount = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -27,7 +28,7 @@ export function rebuild(state) {
     }
     const day = createEmptyDay();
     for (const [host, site] of Object.entries(old.sites || {})) {
-      if (!validHost(host) || !object(site)) continue;
+      if (!validActivity(host) || !object(site)) continue;
       const hours = cleanBuckets(site.hours);
       const sessionHours = cleanBuckets(site.sessionHours);
       const ms = Math.max(amount(site.ms), sum(hours));
@@ -67,7 +68,7 @@ export function anomalies(days) {
       sessions = 0,
       bad = false;
     for (const [host, r] of Object.entries(d.sites)) {
-      if (!object(r) || !validHost(host)) {
+      if (!object(r) || !validActivity(host)) {
         bad = true;
         continue;
       }
@@ -125,7 +126,7 @@ export function activate(state, tab, domain, now) {
 // midnight so each day's longest duration and session history agree with its own usage.
 export function checkpoint(state, now) {
   const a = state.activeSession;
-  if (!a) return 0;
+  if (!a || (isLocalFile(a.domain) && !state.settings.trackLocalFiles)) return 0;
   const delta = now - a.lastCheckpointTime;
   if (delta < 0 || delta > MAX_CHECKPOINT_GAP_MS || a.pausedReason) {
     state.diagnostics.lastGapCappedAt = now;

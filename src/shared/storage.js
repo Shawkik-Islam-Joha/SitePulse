@@ -1,6 +1,6 @@
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, RETENTION_OPTIONS, SCHEMA_VERSION } from './constants.js';
 import { validDay } from './utils.js';
-import { checkSettings, object, validHost } from './validation.js';
+import { checkSettings, object, validActivity } from './validation.js';
 export const HISTORY_PREFIX = 'rules:';
 export const historyKey = key => HISTORY_PREFIX + key;
 export const DAY_PREFIX = 'day:';
@@ -82,9 +82,10 @@ export function normalizeState(raw) {
       state.days[key.slice(DAY_PREFIX.length)] = value;
     }
   }
-  if (Array.isArray(raw.recentSessions)) state.recentSessions = raw.recentSessions.filter(r => object(r) && validHost(r.domain));
+  if (Array.isArray(raw.recentSessions)) state.recentSessions = raw.recentSessions.filter(r => object(r) && validActivity(r.domain));
   if (Array.isArray(raw.limits)) state.limits = raw.limits.filter(l => object(l) && l.id && l.target);
-  if (object(raw.activeSession) && validHost(raw.activeSession.domain) && Number.isFinite(raw.activeSession.lastCheckpointTime)) {
+  if (object(raw.activeSession) && validActivity(raw.activeSession.domain) &&
+      Number.isFinite(raw.activeSession.lastCheckpointTime)) {
     const {
       url,
       ...session
@@ -117,11 +118,14 @@ export async function exportAllData() {
     limitHistory,
     limits
   } = await getState();
+  // File tracking consent belongs to this profile. Only the history travels.
+  const backupSettings = { ...settings };
+  delete backupSettings.trackLocalFiles;
   return {
     app: 'SitePulse',
     exportedAt: new Date().toISOString(),
     schemaVersion: SCHEMA_VERSION,
-    settings,
+    settings: backupSettings,
     categories,
     domainCategories,
     days,

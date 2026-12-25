@@ -1,6 +1,10 @@
 // Only on an isolated Linux CI desktop, using a disposable browser profile.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -121,6 +125,77 @@ try {
     await button(view,label).click();
     await view.getByRole('heading',{name:title,exact:true}).first().waitFor();
   };
+  // Exercise real local tabs in the disposable profile without granting file access.
+  await nav('Settings');
+  const fileSwitch = view.getByRole('switch', {name:'Track local files', exact:true});
+  assert.equal(await fileSwitch.getAttribute('aria-checked'), 'false');
+  const dir = await mkdtemp(join(tmpdir(), 'privateFolder-'));
+  const fixture = await context.newPage();
+  const flush = async () => {
+    const result = await view.evaluate(() => chrome.runtime.sendMessage({type:'FLUSH_NOW'}));
+    assert.ok(result.ok, result.error);
+  };
+  const checkPrivacy = async () => {
+    const data = await view.evaluate(async () => {
+      const { exportAllData } = await import('/src/shared/storage.js');
+      return Promise.all([chrome.storage.local.get(null), chrome.storage.session.get(null), exportAllData()]);
+    });
+    assert.doesNotMatch(JSON.stringify(data), /privateFolder|privateName|privateTitle|privateQuery|file:\/\//i);
+    return data[0];
+  };
+  try {
+    const path = join(dir,'privateName one.html');
+    await writeFile(path,'<title>privateTitle</title><p>Disposable fixture</p>');
+    await fixture.goto(pathToFileURL(path).href+'?privateQuery');
+    await fixture.bringToFront();
+    await flush();
+    await delay(600);
+    await flush();
+    const off = await checkPrivacy();
+    assert.equal(off.activeSession,null);
+    assert.ok(!JSON.stringify(off).includes('local:html'));
+    await view.bringToFront();
+    await fileSwitch.click();
+    await view.waitForFunction(async () => (await chrome.storage.local.get('settings')).settings.trackLocalFiles);
+    await fixture.bringToFront();
+    await flush();
+    assert.equal((await checkPrivacy()).activeSession?.domain,'local:html');
+    await delay(1300);
+    await flush();
+    const pdf = join(dir, 'privateName two.pdf');
+    await fixture.pdf({path:pdf});
+    await fixture.goto(pathToFileURL(pdf).href+'#page=1',{waitUntil:'commit'});
+    await fixture.bringToFront();
+    await delay(1600);
+    await flush();
+    assert.equal((await checkPrivacy()).activeSession?.domain,'local:pdf');
+    await delay(1200);
+    await flush();
+    await view.bringToFront();
+    await fileSwitch.click();
+    await view.waitForFunction(async () => !(await chrome.storage.local.get('settings')).settings.trackLocalFiles);
+    await fixture.bringToFront();
+    await flush();
+    assert.equal((await checkPrivacy()).activeSession,null);
+    await view.bringToFront();
+    await nav('Dashboard');
+    const filter = view.getByLabel('Filter by category');
+    await filter.selectOption({label:'Local Files'});
+    await view.locator('.site-row').filter({hasText:'Local HTML'}).waitFor();
+    const pdfRow = view.locator('.site-row').filter({hasText:'Local PDFs'});
+    await pdfRow.waitFor();
+    assert.equal(await view.locator('.site-row img').count(),0);
+    await pdfRow.click();
+    const detail = view.getByRole('dialog');
+    await button(detail,'Delete history').waitFor();
+    assert.equal(await button(detail,'Set 30m Limit').count(),0);
+    await button(detail,'Done').click();
+    await filter.selectOption('all');
+    console.log('PASS local HTML and PDF opt-in, storage privacy, dashboard and opt-out');
+  } finally {
+    await fixture.close();
+    await rm(dir,{recursive:true,force:true});
+  }
   await nav('Usage Limits');
   await button(view,'Add Limit').click();
   const dialog=view.getByRole('dialog');

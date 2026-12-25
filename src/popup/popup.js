@@ -1,3 +1,4 @@
+import { isLocalFile } from '../shared/local-files.js';
 import { historyView } from '../shared/limit-history.js';
 import { createBrandMark, createIcon, createSiteAvatar } from '../shared/icons.js';
 import {
@@ -183,7 +184,7 @@ function renderStatsTab(agg) {
             ? state.settings.trackingEnabled
               ? 'Browse normally and SitePulse will record your time automatically.'
               : 'Turn on the switch above to save website names, visits and time in this browser.'
-            : 'No websites were tracked on this day.'
+            : 'No activity was recorded on this day.'
         )
       )
     );
@@ -195,7 +196,7 @@ function renderStatsTab(agg) {
       'div',
       {
         className: 'site-row', role:'button', tabindex:0, onKeydown:actionKeys,
-        title: `${site.domain} · Click to inspect in Dashboard`,
+        title: `${isLocalFile(site.domain) ? site.name : site.domain} · Click to inspect in Dashboard`,
         onClick: () =>
           openDashboard(`overview?site=${encodeURIComponent(site.domain)}&day=${selectedDayKey}`),
       },
@@ -239,7 +240,7 @@ function renderStatsTab(agg) {
   }
   if (agg.siteList.length>pageSize) dom.content.appendChild(el('button',{
     className:'m3-btn m3-btn-tonal',onClick:()=>{pageSize+=60;renderContent()}
-  },'Show more sites'));
+  },agg.hasLocalFiles ? 'Show more' : 'Show more sites'));
 }
 
 function renderLimitsTab() {

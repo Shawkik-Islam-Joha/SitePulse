@@ -17,7 +17,7 @@ function reviewContent(plan, exportBackup) {
       formatDayLabel(cutoff) + ' onward. Older records will be deleted automatically each day or when SitePulse next runs.'),
     el('strong', null, summary),
     dates.length ? el('div', null,
-      el('p', null, sites + ' site/day records · ' + visits + ' recent visits · ' + revisions + ' limit revisions'),
+      el('p', null, sites + ' daily activity record' + (sites === 1 ? '' : 's') + ' · ' + visits + ' recent visits · ' + revisions + ' limit revisions'),
       el('details', null,
         el('summary', null, 'Show affected dates'),
         el('p', { className: 'retention-dates', tabindex: 0 }, dates.join(' · ')))) : null,

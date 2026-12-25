@@ -1,3 +1,4 @@
+import { isLocalFile } from '../shared/local-files.js';
 import { getDayKey, isDomainExcluded } from '../shared/utils.js';
 
 // Store the rule and cumulative usage as they appeared at the last observation.
@@ -59,7 +60,7 @@ export function forgetRuleHistory(state, host) {
       if (count !== revision.rules.length) removedRule = true;
       // We deliberately do not store per-host membership for past categories.
       // Hide totals that could still contain the forgotten site's activity.
-      if (affected) for (const r of revision.rules) if (r.type === 'category') r.usedMs = null;
+      if (affected && !isLocalFile(host)) for (const r of revision.rules) if (r.type === 'category') r.usedMs = null;
     }
     const otherSites = Object.keys(state.days[date]?.sites || {}).some(d => d !== host);
     if ((affected || removedRule) && !otherSites && revisions.every(rev => !rev.rules.length)) {

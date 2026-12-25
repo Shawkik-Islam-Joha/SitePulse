@@ -1,6 +1,6 @@
 # SitePulse privacy policy for Microsoft Edge
 
-Applies to SitePulse – Website Time Tracker v1.2.2. Updated December 25, 2026.
+Applies to SitePulse – Website Time Tracker v1.2.2 and v1.3.0. Updated December 26, 2026.
 
 SitePulse helps you see and manage the time you spend on websites. Your usage history is stored locally in this Microsoft Edge profile. SitePulse has no developer-operated server, account, advertising, analytics, or extension data sync. It does not upload, share, or sell your browsing records.
 
@@ -10,10 +10,16 @@ On a new installation, tracking starts off. Select **Enable tracking** to begin.
 
 ## What the extension uses
 
-- Edge provides tab events, which may include a URL, and signals about focus, audio and idle state. When tracking is enabled, SitePulse uses the active tab’s address to identify its hostname, count visits and apply your limits. It tracks one eligible web tab at a time. InPrivate windows and internal browser pages are excluded. It does not read page contents, forms or keystrokes.
+- Edge provides tab events, which may include a URL, and signals about focus, audio and idle state. When tracking is enabled, SitePulse uses the active tab’s address to identify its hostname, count visits and apply your limits. It tracks one eligible tab at a time. InPrivate windows and internal browser pages are excluded. It does not read page contents, forms or keystrokes.
 - The timer pauses when Edge reports that you are idle or locked. By default an audible, unmuted active tab in the last focused window can count while you use another app. You can change this in Settings.
 - Local extension storage holds hostnames, dates, visit counts, durations, hourly totals, recent sessions, categories, exclusions, settings, limits, revision history and local diagnostics. These support your dashboard, reports, alerts, limits and troubleshooting. SitePulse uses Edge’s built-in favicon service to display site icons. Notifications may show a site or category name. Dashboard links can include a hostname and date.
 - At a time limit, SitePulse may replace the active site with its own pause screen. For the return action it temporarily saves the destination URL, including any path, query or fragment, with embedded username and password removed, in Edge session storage. The pause screen uses a random reference. Destinations are cleared on use, departure, tab closure, applicable history deletion, cleanup or browser restart. Retention previews also temporarily store counts and dates in session storage.
+
+## Optional local files in v1.3.0
+
+**Settings → Tracking & Display → Track local files** is off by default, including after an upgrade. Both tracking switches must be on. For a local file opened in an eligible browser tab, SitePulse checks the file extension in memory and records usage by broad type (PDF, HTML, image, video, audio, text or other). It does not read the file contents or save file names, paths, URLs or tab titles. It does not monitor other apps or scan folders. Website limits do not apply to files.
+
+File type groups and their timing can appear in history, exports and recaps. Turning the option off stops new file timing and keeps past records. Select a file type in Dashboard and choose **Delete history** to remove its records. Backups cannot enable this setting.
 
 ## Review, remove and export
 

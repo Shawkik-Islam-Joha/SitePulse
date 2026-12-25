@@ -9,6 +9,7 @@ export const MAX_CHECKPOINT_GAP_MS = 180_000; // 3 minutes sleep/freeze guard
 
 export const DEFAULT_SETTINGS = {
   trackingEnabled: false, // A new installation waits for a local user choice.
+  trackLocalFiles: false, // Opt in separately on each device.
   themeMode: 'dark', // 'dark' | 'light' | 'system'
   seedColor: 'lavender', // preset id | 'custom'
   customSeedHex: '#6750A4',

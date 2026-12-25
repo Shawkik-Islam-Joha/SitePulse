@@ -1,3 +1,4 @@
+import { isLocalFile, LOCAL_FILES } from './local-files.js';
 import { DEFAULT_SETTINGS, MATERIAL_SEED_PRESETS, DEFAULT_CATEGORIES, MAX_RECENT_SESSIONS, SCHEMA_VERSION } from './constants.js';
 import { normalizeDomainInput, validDay } from './utils.js';
 export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
@@ -8,6 +9,8 @@ const safeId = v => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v) &&
 const integer = v => Number.isSafeInteger(v) && v >= 0;
 const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const validHost = d => typeof d === 'string' && d !== '' && normalizeDomainInput(d) === d;
+// Keep web-only validators strict even when history includes file type groups.
+export const validActivity = key => isLocalFile(key) || validHost(key);
 function requireValue(ok, msg) {
   if (!ok) throw new Error(msg);
 }
@@ -119,7 +122,7 @@ export function readBackup(input) {
     let total = 0,
       count = 0;
     for (const [domain, site] of Object.entries(day.sites)) {
-      requireValue(validHost(domain) && object(site) && integer(site.ms) && integer(site.sessions) && integer(site.longestMs), 'Invalid website usage record.');
+      requireValue(validActivity(domain) && object(site) && integer(site.ms) && integer(site.sessions) && integer(site.longestMs), 'Invalid website usage record.');
       const hours = buckets(site.hours),
         sessionHours = buckets(site.sessionHours ?? {});
       requireValue(sum(hours) <= site.ms && sum(sessionHours) <= site.sessions, 'Hourly totals exceed daily totals.');
@@ -139,7 +142,7 @@ export function readBackup(input) {
     };
   }
   const recentSessions = input.recentSessions.map(r => {
-    requireValue(object(r) && safeId(r.id) && validHost(r.domain) && validDay(r.dayKey) && integer(r.durationMs) && integer(r.startTime) && integer(r.endTime) && r.endTime >= r.startTime && r.endTime <= 8640000000000000 && days[r.dayKey]?.sites[r.domain], 'Invalid recent session.');
+    requireValue(object(r) && safeId(r.id) && validActivity(r.domain) && validDay(r.dayKey) && integer(r.durationMs) && integer(r.startTime) && integer(r.endTime) && r.endTime >= r.startTime && r.endTime <= 8640000000000000 && days[r.dayKey]?.sites[r.domain], 'Invalid recent session.');
     return {
       id: r.id,
       domain: r.domain,
@@ -147,7 +150,8 @@ export function readBackup(input) {
       startTime: r.startTime,
       endTime: r.endTime,
       durationMs: r.durationMs,
-      categoryId: ids.has(r.categoryId) ? r.categoryId : 'uncategorized'
+      categoryId: isLocalFile(r.domain) ? LOCAL_FILES.id :
+        (ids.has(r.categoryId) ? r.categoryId : 'uncategorized')
     };
   });
   requireValue(new Set(recentSessions.map(r => r.id)).size === recentSessions.length, 'Duplicate session IDs.');

@@ -1,3 +1,4 @@
+import { isLocalFile } from '../../shared/local-files.js';
 import { createIcon, createSiteAvatar } from '../../shared/icons.js';
 import {
   resetDomainCategories,
@@ -166,6 +167,7 @@ export async function renderCategoriesView(root, ctx) {
   }
 
   const domainRows = Array.from(allDomainSet)
+    .filter(domain => !isLocalFile(domain))
     .map((domain) => {
       const catId = resolveCategoryId(domain, ctx.state.domainCategories, validCatIds);
       const ms7 = msByDomain.get(domain) || 0;
