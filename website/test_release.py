@@ -94,6 +94,25 @@ class WebsiteTest(unittest.TestCase):
             self.assertTrue((output / "assets" / "sitepulse.png").is_file())
             self.assertFalse((output / "manifest.json").exists())
 
+    def test_edge_listing_stays_primary_across_github_releases(self):
+        listing = ("https://microsoftedge.microsoft.com/addons/detail/"
+                   "sitepulse-website-time-/hpnkaidpkhcfnllooaiidhbmbkmbmhac")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "site"
+            _, download, _ = build.build(self.release, self.manifest, output, history=[])
+            for page in ("index", "install", "changelog"):
+                text = (output / (page + ".html")).read_text(encoding="utf-8")
+                self.assertIn(f'class="button primary edge-install" href="{listing}"', text)
+                self.assertIn(f'data-release-download href="{download}"', text)
+                self.assertLess(text.index(listing), text.index(download))
+                self.assertEqual(text.count("Add to Microsoft Edge"), 1)
+            guide = (output / "install.html").read_text(encoding="utf-8")
+            self.assertIn('id="manual"', guide)
+            self.assertIn('id="updating"', guide)
+            self.assertIn('href="#updating"', guide)
+            self.assertIn("Export JSON Backup", guide)
+            self.assertIn("Import JSON Backup", guide)
+
     def test_122_matches_packaged_zip_and_first_changelog_entry(self):
         current = dict(self.release, tag_name="v1.2.2", assets=[
             dict(name="SitePulse-1.2.2.zip", state="uploaded", size=122249)])

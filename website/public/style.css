@@ -58,7 +58,9 @@ em{font-style:normal;color:var(--accent)}
 [data-mode=dark] .intro p,[data-mode=dark] .platforms{color:#f4efff}
 .actions{margin-top:29px;justify-content:center;gap:14px;flex-wrap:wrap}
 .platforms{margin:20px auto 0;gap:7px;font-size:.9rem;color:#49415f;justify-content:center;font-weight:700}
-.platforms span{font-weight:400}
+.platforms a{display:inline-flex;align-items:center;gap:7px;text-underline-offset:4px}
+.platforms a:hover{text-decoration:underline}
+.edge-install .icon{width:28px;height:28px;padding:3px;border-radius:50%;background:#fff}
 .platforms .icon{margin-left:3px;width:19px;height:19px}
 .showcase{width:min(1090px,82%);margin:auto}
 .frame{padding:9px;border-radius:33px;background:linear-gradient(140deg,#ffffff88,#efe9ff6e);border:1px solid #ffffffc4;box-shadow:0 22px 65px -15px #2510523d,0 4px 15px #3823730c;backdrop-filter:blur(14px)}
@@ -184,6 +186,14 @@ footer{border-top:var(--border);background:var(--surface)}
 .article dd{margin:0}
 .article strong{color:var(--text)}
 .article .button{margin:12px 14px 0 0}
+.store-card{background:var(--card);border:var(--border);border-radius:24px;padding:clamp(20px,4vw,34px);box-shadow:0 10px 32px #381b7f0a}
+.article .store-card h2{margin-top:0}
+.store-card .move-link{font-size:.96rem;margin:20px 0 0}
+.article .store-card .button{margin-right:0}
+.article .steps h3{font-size:1.38rem;letter-spacing:-.03em;margin:0 0 12px;color:var(--text)}
+.note ol{padding-left:1.3em;margin-bottom:0}
+.note li::marker{font-weight:700}
+#manual + p{margin-bottom:18px}
 .switch{display:flex;gap:3px;padding:5px;border-radius:44px;width:fit-content;background:var(--tint)}
 .switch button,#copy{display:flex;align-items:center;gap:8px;font-weight:700;font-size:1rem;padding:11px 23px;border-radius:28px}
 .switch button[aria-pressed=true]{background:var(--card);box-shadow:0 3px 8px #25105213}
@@ -191,7 +201,7 @@ footer{border-top:var(--border);background:var(--surface)}
 .steps li{counter-increment:install;padding:32px 0 26px 60px;position:relative;border-bottom:var(--border)}
 .steps li:before{content:counter(install);position:absolute;left:0;top:29px;border-radius:50%;display:grid;place-items:center;width:37px;height:37px;font-weight:700;color:var(--strong);background:var(--tint)}
 .steps li:last-child{border:0}
-.steps h2,.note h2{margin:0 0 12px;color:var(--text)}
+.note h2{margin:0 0 12px;color:var(--text)}
 code{font-size:.95em;color:var(--text);overflow-wrap:anywhere}
 .plain{display:inline-flex;margin:12px 0}
 .note{background:var(--tint);padding:30px;border-radius:24px}
@@ -260,7 +270,7 @@ code{font-size:.95em;color:var(--text);overflow-wrap:anywhere}
  .github-link{min-height:40px;padding-inline:14px}
  .webrow{grid-template-columns:35% auto 21%}
  .article{font-size:1rem;margin-top:46px}.article .lead{font-size:1.12rem}
- .steps li{padding-left:0}.steps h2{padding-left:49px;min-height:36px;font-size:1.5rem}
+ .steps li{padding-left:0}.article .steps h3{padding-left:49px;min-height:36px;font-size:1.28rem}
  .steps li:before{width:33px;height:33px}
  .article dl{display:block}.article dd{margin-bottom:16px}
  .address{padding:12px}.privacy-inner{display:block}.shield-art{display:none}
@@ -272,7 +282,8 @@ code{font-size:.95em;color:var(--text);overflow-wrap:anywhere}
  .intro{width:100%;padding:36px 0 52px}.intro h1{font-size:clamp(2.5rem,10.7vw,3.65rem);line-height:1.04;max-width:9em;margin-top:24px;letter-spacing:-.059em}
  .release{font-size:.81rem}.intro p{font-size:1.02rem;width:86%;line-height:1.55;text-wrap:balance}
  .intro .actions{gap:10px;flex-direction:column;margin-top:24px}
- .intro .button{width:min(75%,258px);min-height:48px}
+ .intro .button{width:min(89%,264px);min-height:50px}
+ .store-card .button{padding-inline:12px;gap:7px;font-size:.92rem}
  .platforms{font-size:.81rem;gap:5px;margin-top:18px}
  .scene{height:820px}.scene .sky{top:33px;opacity:.64}.scene .orb{top:43%;width:43px;left:88%}
  .scene .mountains{top:145px;background-size:100% 85%;background-position:center bottom;background-repeat:no-repeat}
@@ -299,6 +310,7 @@ code{font-size:.95em;color:var(--text);overflow-wrap:anywhere}
 }
 @media(max-width:375px){
  .period .icon:not(.chevron){display:none}.period select{padding-left:8px}
+ .article .store-card .button{max-width:100%;white-space:normal;text-align:center;line-height:1.25}
  .tabs button{padding-inline:2px;font-size:.75rem}.intro h1{font-size:10.5vw}
  .card{padding:12px}.panel{padding-inline:7px}.donut-area{gap:9px}.legend{font-size:.75rem}
  .panel-top h2{font-size:1.09rem}.webrow{grid-template-columns:39% auto 27%;font-size:.76rem}
