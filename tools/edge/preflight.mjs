@@ -68,14 +68,12 @@ try {
     await delay(900);
     click(245,85);
     await delay(400);
-    execFileSync('scrot',['captures/90-picker.png']);
     click(Number(geometry.WIDTH)-50,Number(geometry.HEIGHT)-23);
     await opened;
     await delay(2500);
     if (!context.pages().some(p=>p.url().includes('/welcome/'))) {
       console.log('Window after selection:',xdo('getactivewindow','getwindowname'));
       console.log('Manager state:',(await manager.locator('body').ariaSnapshot()).slice(-1700));
-      execFileSync('scrot',['captures/91-selection.png']);
     }
   }
   const welcome = await waitForWelcome();
@@ -86,7 +84,7 @@ try {
     await p.mouse.move(1,1);
     await p.evaluate(()=>document.fonts.ready);
     await delay(950);
-    await p.screenshot({path:'captures/'+name+'.png',animations:'disabled'});
+    if (edge) await p.screenshot({path:'captures/'+name+'.png',animations:'disabled'});
   };
   context.on('weberror', e => errors.push(e.error().message));
   await button(welcome,'Enable tracking').waitFor();
@@ -155,6 +153,24 @@ try {
   await view.getByLabel('Date range preset').selectOption('7d');
   await view.locator('.site-row').first().waitFor();
   await shot(view,'01-dashboard');
+  // Fresh test profiles have no icon for the synthetic history. Confirm the
+  // browser placeholder leaves a letter, and an actual image still wins.
+  const firstAvatar = view.locator('.site-row .site-avatar').first();
+  await firstAvatar.locator('img').waitFor({state:'detached'});
+  assert.equal(await firstAvatar.locator('.site-avatar-letter').innerText(), 'G');
+  await view.evaluate(async () => {
+    const {createSiteAvatar} = await import('/src/shared/icons.js');
+    const sample = createSiteAvatar('fixture.invalid');
+    const img = sample.querySelector('img');
+    img.loading = 'eager';
+    img.src = chrome.runtime.getURL('icons/icon48.png');
+    sample.id = 'example-avatar';
+    document.body.append(sample);
+  });
+  await view.locator('#example-avatar.has-img').waitFor();
+  await view.locator('#example-avatar').evaluate(el=>el.remove());
+  console.log('PASS browser placeholder fallback and distinct icon');
+
   await view.locator('.site-row').first().click();
   await dialog.waitFor();
   await shot(view,'02-site-details');
@@ -175,14 +191,17 @@ try {
   await view.locator('.snackbar').first().waitFor({state:'detached'});
   await view.reload();
   await view.getByLabel('History retention',{exact:true}).waitFor();
-  await view.locator('#viewContainer').evaluate(node=>node.scrollTop=node.scrollHeight);
+  await button(view,'Factory Reset').evaluate(node=>node.scrollIntoView({block:'end',behavior:'instant'}));
+  await view.getByText('Data & Privacy',{exact:true}).waitFor();
   await shot(view,'06-privacy');
+  assert.ok(await button(view,'Factory Reset').evaluate(node=>node.getBoundingClientRect().bottom <= innerHeight+1));
   await button(view,'Factory Reset').click();
   await button(dialog,'Reset Everything').click();
   await view.locator('#sidebarTrackingToggle[aria-checked=false]').waitFor();
   assert.equal((await saved()).settings.trackingEnabled,false);
   assert.deepEqual(errors,[]);
-  console.log('PASS privacy, masked PNG, reset, 6 store captures and zero uncaught errors');
+  console.log('PASS privacy, masked PNG, reset and zero uncaught errors');
+  if (edge) console.log('PASS six Edge store screenshots');
 } catch (err) {
   for(const p of context.pages()) {
     if (p.url().startsWith('edge://extensions') || p.url().startsWith('chrome-extension://')) {

@@ -185,6 +185,40 @@ function getChromeFaviconUrl(domain, size = 64) {
   return '';
 }
 
+// A cache miss can be a successful image load in Edge and Chrome. Compare
+// against the browser's own placeholder using only the local favicon service.
+// Keep one reference per requested size. Never save or send sampled pixels.
+const missingIcons = new Map();
+let sampleContext;
+
+function sampleIcon(image) {
+  if (!sampleContext) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    sampleContext = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  sampleContext.clearRect(0, 0, 16, 16);
+  sampleContext.drawImage(image, 0, 0, 16, 16);
+  return sampleContext.getImageData(0, 0, 16, 16).data;
+}
+
+async function isMissingIcon(image, size) {
+  try {
+    if (!missingIcons.has(size)) {
+      const reference = new Image();
+      reference.src = getChromeFaviconUrl('sitepulse.invalid', size);
+      missingIcons.set(size, reference.decode().then(() => sampleIcon(reference)).catch(() => null));
+    }
+    const missing = await missingIcons.get(size);
+    if (!missing || !image.isConnected) return false;
+    const pixels = sampleIcon(image);
+    return pixels.every((value, i) => value === missing[i]);
+  } catch {
+    // When the browser disallows canvas reads, keep any successfully loaded icon.
+    return false;
+  }
+}
+
 export function createSiteAvatar(domain, _unusedIcon = '', friendlyName = '', size = 36) {
   const mode = document.documentElement.getAttribute('data-theme') || 'dark';
   const tint = getDeterministicTint(domain, mode);
@@ -205,13 +239,10 @@ export function createSiteAvatar(domain, _unusedIcon = '', friendlyName = '', si
   const letterSpan = el('span', { className: 'site-avatar-letter' }, initial);
   wrap.appendChild(letterSpan);
 
-  const candidates = [];
   // Never contact a visited site when rendering history or an imported backup.
-  const chromeFav = getChromeFaviconUrl(domain, Math.max(32, size * 2));
-  if (chromeFav) candidates.push(chromeFav);
-
-  if (candidates.length > 0) {
-    let idx = 0;
+  const requestSize = Math.max(32, size * 2);
+  const localIcon = getChromeFaviconUrl(domain, requestSize);
+  if (localIcon) {
     const img = el('img', {
       className: 'site-avatar-img',
       alt: '',
@@ -219,25 +250,16 @@ export function createSiteAvatar(domain, _unusedIcon = '', friendlyName = '', si
       decoding: 'async',
       referrerPolicy: 'no-referrer',
     });
-
-    const tryNext = () => {
-      if (idx >= candidates.length) {
+    img.addEventListener('load', async () => {
+      if (!img.naturalWidth || await isMissingIcon(img, requestSize)) {
         img.remove();
-        wrap.classList.remove('has-img');
         return;
       }
-      img.src = candidates[idx++];
-    };
-
-    img.addEventListener('load', () => {
-      // Chrome _favicon returns a tiny 16x16 generic globe when missing; keep crisp loaded images
-      if (img.naturalWidth > 0) {
-        wrap.classList.add('has-img');
-      }
-    });
-    img.addEventListener('error', tryNext);
+      wrap.classList.add('has-img');
+    }, { once: true });
+    img.addEventListener('error', () => img.remove(), { once: true });
     wrap.appendChild(img);
-    tryNext();
+    img.src = localIcon;
   }
 
   return wrap;

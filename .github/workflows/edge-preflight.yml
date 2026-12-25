@@ -30,16 +30,14 @@ jobs:
       - name: Set up the disposable desktop
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xdotool openbox scrot
+          sudo apt-get install -y --no-install-recommends xdotool openbox
           npm install --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
           microsoft-edge --version
       - name: Test in Microsoft Edge
-        id: edge
-        continue-on-error: true
         run: |
           xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & HOME="$RUNNER_TEMP/edge-home" node tools/edge/preflight.mjs "$RUNNER_TEMP/edge-home/000-SitePulse" msedge'
-      - name: Collect Chromium evidence if Edge could not run
-        if: steps.edge.outcome == 'failure'
+      - name: Repeat the package checks in Chromium
+        if: always()
         run: |
           npx playwright install chromium
           xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & node tools/edge/preflight.mjs "$RUNNER_TEMP/sitepulse" chromium'
@@ -47,9 +45,6 @@ jobs:
         if: always()
         with:
           name: store-screenshots
-          path: captures/
+          path: captures/0*.png
           retention-days: 14
           if-no-files-found: warn
-      - name: Require an actual Edge pass
-        if: steps.edge.outcome != 'success'
-        run: exit 1
