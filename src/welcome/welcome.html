@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SitePulse · Privacy and tracking</title>
+  <link rel="icon" href="../../icons/icon48.png">
+  <link rel="stylesheet" href="welcome.css">
+  <script type="module" src="welcome.js"></script>
+</head>
+<body>
+  <main>
+    <header><img src="../../icons/icon48.png" width="42" height="42" alt="">SitePulse</header>
+    <h1>Track your time on the web?</h1>
+    <p id="status" role="status">Checking your tracking preference…</p>
+    <section>
+      <h2>What gets saved</h2>
+      <p>When you turn tracking on, SitePulse reads the active tab’s address and saves the website name, visit times, counts and duration in this browser. This powers your dashboard, limits and recaps. No account or analytics service is involved.</p>
+      <h2>When the timer runs</h2>
+      <p>Only one tab counts at a time. Idle time, private windows and browser pages are skipped. Audible tabs can count while you use another app. You can turn that option off in Settings.</p>
+      <h2>Your controls</h2>
+      <p>Pause with the SitePulse switch. In Settings, exclude sites, delete records or choose automatic deletion. History stays until you delete it by default.</p>
+      <details>
+        <summary>More about limits, backups and privacy</summary>
+        <p>At a limit, SitePulse can replace the affected tab with a pause screen. To let you return, it temporarily keeps the full destination address, without embedded credentials, in browser session storage. Notifications can include site names.</p>
+        <p>SitePulse uses the browser’s favicon service for icons. It does not sell your records or send them to the developer. Backups and exports may identify websites. Check them before sharing. Factory Reset clears stored data and turns tracking off.</p>
+      </details>
+    </section>
+    <div class="choices">
+      <button id="start" disabled>Enable tracking</button>
+      <button id="stop" disabled>Keep tracking off</button>
+    </div>
+    <p id="error" role="alert"></p>
+  </main>
+</body>
+</html>

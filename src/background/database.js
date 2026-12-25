@@ -113,6 +113,8 @@ function restore(state, msg, now) {
   if (msg.mode === 'replace') {
     // Dismissal belongs to this browser, independently of imported history.
     const { dismissedRecapYear } = state;
+    // A backup can pause tracking, but cannot opt a paused browser back in.
+    if (!state.settings.trackingEnabled) source.settings.trackingEnabled = false;
     Object.assign(state, createDefaultState(), source, { dismissedRecapYear });
     rebuild(state);
     return {

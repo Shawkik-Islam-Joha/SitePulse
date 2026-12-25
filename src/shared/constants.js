@@ -8,7 +8,7 @@ export const LIMIT_ALARM_NAME = 'sitepulse-limit-check';
 export const MAX_CHECKPOINT_GAP_MS = 180_000; // 3 minutes sleep/freeze guard
 
 export const DEFAULT_SETTINGS = {
-  trackingEnabled: true,
+  trackingEnabled: false, // A new installation waits for a local user choice.
   themeMode: 'dark', // 'dark' | 'light' | 'system'
   seedColor: 'lavender', // preset id | 'custom'
   customSeedHex: '#6750A4',

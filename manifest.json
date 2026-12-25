@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SitePulse - Website Time Tracker",
   "short_name": "SitePulse",
-  "version": "1.2.1",
-  "description": "Privacy-first Material You website time tracker with analytics dashboard, usage limits, categories, recaps, and local diagnostics.",
+  "version": "1.2.2",
+  "description": "Track time spent on websites, set daily limits and see browsing trends. Your history stays in your browser.",
   "permissions": [
     "tabs",
     "storage",

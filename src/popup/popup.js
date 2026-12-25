@@ -180,7 +180,9 @@ function renderStatsTab(agg) {
           'p',
           { className: 'empty-state-desc' },
           selectedDayKey === getDayKey()
-            ? 'Browse normally and SitePulse will record your time automatically.'
+            ? state.settings.trackingEnabled
+              ? 'Browse normally and SitePulse will record your time automatically.'
+              : 'Turn on the switch above to save website names, visits and time in this browser.'
             : 'No websites were tracked on this day.'
         )
       )
@@ -432,6 +434,11 @@ async function refresh() {
   liveDay=today;
   const next=await getDayState([...new Set([selectedDayKey,today])]);
   if (revision!==current) return;
+  if (next.settings.trackingEnabled && !state?.settings.trackingEnabled) {
+    await detectCurrentTabDomain();
+    if (revision!==current) return;
+  }
+  if (!next.settings.trackingEnabled) currentBrowserDomain = '';
   state=next;
   render();
 }
@@ -439,7 +446,6 @@ async function refresh() {
 async function boot() {
   installErrorFeedback();
   setupStaticChrome();
-  await detectCurrentTabDomain();
   const check=await sendBgMessage({ type: 'FLUSH_NOW' });
   if (!check.ok) showFailure(new Error(check.error));
   await refresh();

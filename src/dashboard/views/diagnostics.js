@@ -34,7 +34,7 @@ export async function renderDiagnosticsView(root, ctx) {
         ? report.activeSession?.domain
           ? `Currently tracking ${report.activeSession.domain}${report.activeSession.pausedReason ? ` (paused: ${report.activeSession.pausedReason})` : ''}.`
           : 'Listening for active browser tabs.'
-        : 'Tracking is manually turned off in the header toggle.'),
+        : 'Tracking is off. Use the SitePulse switch to start recording website time.'),
     },
     {
       title: 'Heartbeat Alarm',

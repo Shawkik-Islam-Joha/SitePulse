@@ -4,3 +4,6 @@
 # Keep the website out of the extension's generated release ZIP.
 /website export-ignore
 /.github/workflows/sitepulse-*.yml export-ignore
+
+/tools/edge export-ignore
+/.github/workflows/edge-preflight.yml export-ignore

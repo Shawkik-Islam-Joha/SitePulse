@@ -365,7 +365,16 @@ function event(reason, closedId) {
     }
   });
 }
-chrome.runtime.onInstalled.addListener(() => event('installed'));
+chrome.runtime.onInstalled.addListener(async details => {
+  const result = await event('installed');
+  if (details?.reason !== 'install' || !result?.ok) return;
+  // Only the local welcome page opens, once. Closing it leaves tracking off.
+  try {
+    await chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome/welcome.html') });
+  } catch {
+    // Users can also start from the popup or dashboard.
+  }
+});
 chrome.runtime.onStartup.addListener(() => event('startup'));
 chrome.tabs.onActivated.addListener(() => event('activation'));
 chrome.tabs.onRemoved.addListener(id => event('removed', id));

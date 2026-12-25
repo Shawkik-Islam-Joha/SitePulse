@@ -718,7 +718,9 @@ export async function renderOverviewView(root, ctx) {
           { className: 'empty-state-desc' },
           ui.filterCategory !== 'all' || ui.searchQuery
             ? 'Try clearing your search or category filter.'
-            : 'Keep browsing in Chrome or Edge — SitePulse automatically tracks active tabs.'
+            : ctx.state.settings.trackingEnabled
+              ? 'Visit a website to start recording time.'
+              : 'Turn on the SitePulse switch to save website names, visits and time in this browser.'
         )
       )
     );

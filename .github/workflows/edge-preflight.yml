@@ -1,0 +1,47 @@
+name: Edge store preflight
+on:
+  push:
+    branches: [release/edge-1.2.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Package and extract exactly what will ship
+        run: |
+          python3 tools/edge/package.py
+          sha256sum build/*.zip
+          python3 -m zipfile -e build/*.zip "$RUNNER_TEMP/sitepulse"
+          mkdir captures
+      - name: Set up the disposable desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xdotool openbox
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
+          microsoft-edge --version
+      - name: Test in Microsoft Edge
+        id: edge
+        continue-on-error: true
+        run: |
+          xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & node tools/edge/preflight.mjs "$RUNNER_TEMP/sitepulse" msedge'
+      - name: Collect Chromium evidence if Edge could not run
+        if: steps.edge.outcome == 'failure'
+        run: |
+          npx playwright install chromium
+          xvfb-run -a -s "-screen 0 1600x1100x24" bash -c 'openbox & node tools/edge/preflight.mjs "$RUNNER_TEMP/sitepulse" chromium'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: store-screenshots
+          path: captures/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Require an actual Edge pass
+        if: steps.edge.outcome != 'success'
+        run: exit 1

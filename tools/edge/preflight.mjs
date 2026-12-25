@@ -1,0 +1,175 @@
+// Only on an isolated Linux CI desktop, using a disposable browser profile.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright';
+import { sampleHistory } from './samples.mjs';
+
+const [, , root, channel] = process.argv;
+const edge = channel === 'msedge';
+const context = await chromium.launchPersistentContext('', {
+  channel,
+  headless: false,
+  viewport: { width: 1280, height: 800 },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  ignoreDefaultArgs: ['--disable-extensions'],
+  args: edge ? [] : ['--load-extension=' + root, '--disable-extensions-except=' + root]
+});
+context.setDefaultTimeout(12000);
+const button = (page, name) => page.getByRole('button', {name, exact:true});
+const errors = [];
+const server = createServer((req, res) => res.end('Local timing fixture'));
+const waitForWelcome = async () => {
+  for (let i=0; i<60; i++) {
+    const tab = context.pages().find(p => p.url().endsWith('/src/welcome/welcome.html'));
+    if (tab) return tab;
+    await delay(250);
+  }
+  throw Error('Welcome page missing after install.');
+};
+try {
+  if (edge) {
+    // Edge does not support Chromium's automation switch for unpacked extensions.
+    // Use the ordinary developer UI and native folder chooser instead.
+    const manager = await context.newPage();
+    await manager.goto('edge://extensions/');
+    await manager.bringToFront();
+    const developer = manager.getByText('Developer mode', {exact:true}).first();
+    await developer.waitFor();
+    const load = manager.getByText('Load unpacked', {exact:true}).first();
+    if (!(await load.isVisible())) await developer.click();
+    await load.waitFor();
+    const xdo = (...args) => execFileSync('xdotool',args,{encoding:'utf8'}).trim();
+    const before = xdo('getactivewindow');
+    const opened = load.click().catch(e => console.log(e.message));
+    for (let i=0;i<40 && xdo('getactivewindow')===before;i++) await delay(200);
+    assert.notEqual(xdo('getactivewindow'),before,'Expected a native folder picker');
+    console.log('Folder picker:',xdo('getactivewindow','getwindowname'));
+    await delay(500);
+    xdo('key','ctrl+l');
+    await delay(250);
+    xdo('type','--delay','12',root+'/');
+    await delay(600);
+    xdo('key','Return');
+    await delay(800);
+    if (xdo('getactivewindow')!==before && !context.pages().some(p=>p.url().includes('/welcome/'))) {
+      xdo('key','Return');
+    }
+    await opened;
+  }
+  const welcome = await waitForWelcome();
+  const base = welcome.url().split('/src/')[0];
+  const dash = base+'/src/dashboard/dashboard.html';
+  const shot = async (p,name) => {
+    await p.setViewportSize({width:1280,height:800});
+    await p.mouse.move(1,1);
+    await p.evaluate(()=>document.fonts.ready);
+    await delay(950);
+    await p.screenshot({path:'captures/'+name+'.png',animations:'disabled'});
+  };
+  context.on('weberror', e => errors.push(e.error().message));
+  await button(welcome,'Enable tracking').waitFor();
+  console.log('Browser:',await welcome.evaluate(()=>navigator.userAgent));
+  console.log('Extension:', await welcome.evaluate(()=>chrome.runtime.getManifest().version));
+  const view = welcome;
+  const toggle = view.getByRole('switch',{name:'Toggle website tracking'});
+  await button(view,'Keep tracking off').click();
+  await view.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+  assert.equal(await toggle.getAttribute('aria-checked'),'false');
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const web = await context.newPage();
+  await web.goto('http://127.0.0.1:'+server.address().port+'/example');
+  await web.bringToFront();
+  await delay(1600);
+  await view.bringToFront();
+  const saved = () => view.evaluate(()=>chrome.storage.local.get(null));
+  const paused = await saved();
+  assert.equal(paused.activeSession,null);
+  assert.equal(Object.keys(paused).filter(k=>k.startsWith('day:')).length,0);
+  console.log('PASS first-run decline stores no visits');
+  await view.goto(base+'/src/welcome/welcome.html');
+  await button(view,'Enable tracking').click();
+  await view.getByRole('heading',{name:'Dashboard',exact:true}).waitFor();
+  await web.bringToFront();
+  await delay(3000);
+  await view.bringToFront();
+  await view.reload();
+  await view.getByText('127.0.0.1',{exact:true}).first().waitFor();
+  await web.close();
+  console.log('PASS explicit opt-in and local tab timing');
+  const nav = async (label,title=label) => {
+    await button(view,label).click();
+    await view.getByRole('heading',{name:title,exact:true}).first().waitFor();
+  };
+  await nav('Usage Limits');
+  await button(view,'Add Limit').click();
+  const dialog=view.getByRole('dialog');
+  await dialog.getByLabel('Website domain').fill('example.test');
+  await dialog.getByLabel('Minutes').fill('70');
+  await button(dialog,'Add Limit').click();
+  await dialog.getByRole('alert').waitFor();
+  await dialog.getByLabel('Minutes').fill('15');
+  await button(dialog,'Add Limit').click();
+  await dialog.waitFor({state:'hidden'});
+  await button(view,'Limit history').click();
+  await dialog.getByText('example.test',{exact:true}).waitFor();
+  await view.keyboard.press('Escape');
+  await nav('Fix Problems');
+  console.log('PASS limit validation, history, diagnostics');
+  const popup=await context.newPage();
+  await popup.goto(base+'/src/popup/popup.html');
+  await popup.getByRole('tab',{name:'Usage Limits'}).click();
+  await popup.getByText('example.test',{exact:true}).waitFor();
+  await popup.getByRole('switch',{name:'Toggle website tracking'}).click();
+  await popup.locator('#trackingToggle[aria-checked=false]').waitFor();
+  await popup.close();
+  await view.bringToFront();
+  assert.equal((await saved()).settings.trackingEnabled,false);
+  console.log('PASS popup pause and persistence');
+  // All captures use a synthetic dataset. No browsing profile is reused.
+  await view.evaluate(sampleHistory);
+  await view.goto(dash+'#overview');
+  await view.reload();
+  await view.getByLabel('Date range preset').selectOption('7d');
+  await view.locator('.site-row').first().waitFor();
+  await shot(view,'01-dashboard');
+  await view.locator('.site-row').first().click();
+  await dialog.waitFor();
+  await shot(view,'02-site-details');
+  await view.keyboard.press('Escape');
+  await nav('Usage Limits');
+  await shot(view,'03-limits');
+  await nav('Categories');
+  await shot(view,'04-categories');
+  await nav('Recap','Your Recap');
+  await button(view,'Week').click();
+  await shot(view,'05-recap');
+  const [png]=await Promise.all([view.waitForEvent('download'),button(view,'Save PNG without names').click()]);
+  assert.equal(await png.failure(),null);
+  await nav('Settings');
+  await view.getByLabel('History retention',{exact:true}).selectOption('30');
+  await button(view,'Review change').click();
+  await button(dialog,'Cancel').click();
+  await view.locator('#viewContainer').evaluate(node=>node.scrollTop=node.scrollHeight);
+  await shot(view,'06-privacy');
+  await button(view,'Factory Reset').click();
+  await button(dialog,'Reset Everything').click();
+  await view.locator('#sidebarTrackingToggle[aria-checked=false]').waitFor();
+  assert.equal((await saved()).settings.trackingEnabled,false);
+  assert.deepEqual(errors,[]);
+  console.log('PASS privacy, masked PNG, reset, 6 store captures and zero uncaught errors');
+} catch (err) {
+  for(const p of context.pages()) {
+    if (p.url().startsWith('edge://extensions') || p.url().startsWith('chrome-extension://')) {
+      console.log('Visible controls:',(await p.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,460));
+    }
+  }
+  throw err;
+} finally {
+  server.close();
+  await context.close();
+}

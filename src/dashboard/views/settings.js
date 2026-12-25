@@ -239,7 +239,7 @@ export async function renderSettingsView(root, ctx) {
       el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Tracking & Display'),
       createSwitchRow({
         title: 'Website tracking',
-        desc: 'Automatically record active browser tabs (synced with the sidebar toggle)',
+        desc: 'Save website names, visits and time locally. Pausing also stops limit enforcement.',
         checked: s.trackingEnabled,
         onChange: async (next) => {
           await updateSettings({ trackingEnabled: next });
@@ -396,7 +396,7 @@ export async function renderSettingsView(root, ctx) {
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
           Object.keys(preview.limitHistory).length+' dates with limit history. '+
-          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Export your current data first.'
+          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays paused. Export your current data first.'
           :'Current settings and matching site/day records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
@@ -419,6 +419,9 @@ export async function renderSettingsView(root, ctx) {
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
       el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, usage times and past limit settings. Keep them private.'),
+      el('a', { href: '../welcome/welcome.html', target: '_blank', rel: 'noopener noreferrer',
+        style: { display: 'inline-block', marginBottom: '16px', color: 'var(--md-sys-color-primary)' } },
+        'Review privacy and tracking choices'),
       el(
         'div',
         { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' } },
@@ -492,7 +495,7 @@ export async function renderSettingsView(root, ctx) {
             onClick: async () => {
               const ok = await ctx.confirmDialog({
                 title: 'Reset SitePulse completely?',
-                message: 'This permanently erases all history, custom categories, usage limits, and settings.',
+                message: 'This erases all history, custom categories, usage limits and settings. Tracking will turn off.',
                 confirmLabel: 'Reset Everything',
                 danger: true,
               });
