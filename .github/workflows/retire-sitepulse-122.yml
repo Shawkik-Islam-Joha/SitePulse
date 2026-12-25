@@ -1,0 +1,25 @@
+name: Retire merged SitePulse v1.2.2 branches
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/retire-sitepulse-122.yml']
+permissions:
+  contents: write
+jobs:
+  retire:
+    if: github.repository == 'Shawkik-Islam-Joha/SitePulse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Delete only the two verified merged tips together
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 711630b12c3c44e859d12465821196e99cd4406e origin/main
+          git merge-base --is-ancestor 21023486593532f4f43ce34c05ce3a120c07b829 origin/main
+          git push --atomic \
+            --force-with-lease=refs/heads/release/edge-1.2.2:711630b12c3c44e859d12465821196e99cd4406e \
+            --force-with-lease=refs/heads/publish/sitepulse-v1.2.2:21023486593532f4f43ce34c05ce3a120c07b829 \
+            origin :refs/heads/release/edge-1.2.2 :refs/heads/publish/sitepulse-v1.2.2
