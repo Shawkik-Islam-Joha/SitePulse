@@ -37,25 +37,17 @@ try {
     const manager = await context.newPage();
     await manager.goto('edge://extensions/');
     await manager.bringToFront();
-    const developer = manager.getByText('Developer mode', {exact:true}).first();
-    await developer.waitFor();
-    const load = manager.getByRole('button', {name:/load unpacked/i}).first();
-    const controls = manager.getByRole('switch',{name:/developer mode/i})
-      .or(manager.getByRole('checkbox',{name:/developer mode/i}))
-      .or(manager.getByRole('button',{name:/developer mode/i}));
-    if (!(await load.isVisible())) {
-      if (await controls.count()) await controls.first().click();
-      else await developer.click();
-    }
-    await delay(600);
-    if (!(await load.isVisible())) {
+    const developer = manager.locator('fluent-switch#dev-switch')
+      .or(manager.getByRole('switch',{name:/developer mode/i})).first();
+    const load = manager.getByText(/load unpacked/i).first();
+    if (!(await load.isVisible())) await developer.click();
+    try {
+      await load.waitFor();
+    } catch (err) {
       console.log('Edge controls:', (await manager.locator('body').ariaSnapshot()).slice(0,2200));
-      const parent = developer.locator('..');
-      console.log('Developer mode control:', (await parent.evaluate(el=>el.outerHTML)).slice(0,950));
-      const toggle=parent.locator('..').locator('[role=switch],input[type=checkbox],button,fluent-switch').first();
-      if (await toggle.isVisible()) await toggle.click();
+      console.log('Developer mode control:', await developer.evaluate(el=>el.outerHTML));
+      throw err;
     }
-    await load.waitFor();
     const xdo = (...args) => execFileSync('xdotool',args,{encoding:'utf8'}).trim();
     const before = xdo('getactivewindow');
     const opened = load.click().catch(e => console.log(e.message));
