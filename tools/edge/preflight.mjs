@@ -57,14 +57,22 @@ try {
     await delay(500);
     xdo('key','ctrl+l');
     await delay(250);
-    xdo('type','--delay','12',root+'/');
-    await delay(600);
+    xdo('key','ctrl+a');
+    xdo('type','--clearmodifiers','--delay','25',root);
+    await delay(1000);
+    execFileSync('scrot',['captures/90-picker.png']);
     xdo('key','Return');
     await delay(800);
     if (xdo('getactivewindow')!==before && !context.pages().some(p=>p.url().includes('/welcome/'))) {
       xdo('key','Return');
     }
     await opened;
+    await delay(2500);
+    if (!context.pages().some(p=>p.url().includes('/welcome/'))) {
+      console.log('Window after selection:',xdo('getactivewindow','getwindowname'));
+      console.log('Manager state:',(await manager.locator('body').ariaSnapshot()).slice(-1700));
+      execFileSync('scrot',['captures/91-selection.png']);
+    }
   }
   const welcome = await waitForWelcome();
   const base = welcome.url().split('/src/')[0];
@@ -160,6 +168,9 @@ try {
   await view.getByLabel('History retention',{exact:true}).selectOption('30');
   await button(view,'Review change').click();
   await button(dialog,'Cancel').click();
+  await view.locator('.snackbar').first().waitFor({state:'detached'});
+  await view.reload();
+  await view.getByLabel('History retention',{exact:true}).waitFor();
   await view.locator('#viewContainer').evaluate(node=>node.scrollTop=node.scrollHeight);
   await shot(view,'06-privacy');
   await button(view,'Factory Reset').click();

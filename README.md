@@ -1,22 +1,20 @@
 # SitePulse
 
-Track time spent on websites, spot browsing trends, and set daily limits. SitePulse stores your activity locally in your browser. No account or telemetry.
+See how you spend time online and set daily limits. Your activity stays in your browser. No account or analytics.
 
-**v1.2.1 · Release candidate · Manifest V3 · Chrome 120+ and Microsoft Edge**
+**v1.2.2 · Microsoft Edge Add-ons candidate · Manifest V3 · Edge and Chrome 120+**
 
-## Features
+- Explore daily and hourly usage, trends and recaps.
+- Set site and category limits with strict mode or a five-minute snooze.
+- Pause tracking, exclude sites, delete history or choose automatic retention.
+- Back up as JSON, export CSV and share recaps with names hidden.
 
-- Explore hourly and daily usage by website or category.
-- Set weekday limits with strict mode or a five-minute snooze.
-- Exclude websites, delete individual site histories, or keep only the last 30, 90, or 365 days.
-- Back up your data as JSON, export CSV reports, and share recaps with site names hidden.
+## Try it locally
 
-## Install
+1. Extract the package, or run `python3 tools/edge/package.py` and extract the ZIP from `build/`.
+2. Open `edge://extensions` or `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**.
+3. Select the folder containing `manifest.json`. Choose **Enable tracking** to start or leave it off.
 
-1. On [GitHub](https://github.com/Shawkik-Islam-Joha/Sitepulse), choose **Code → Download ZIP** and extract the archive.
-2. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
-3. Click **Load unpacked** and select the folder containing `manifest.json`.
+Before updating, export a JSON backup in **Settings → Data & Privacy**. For unpacked updates, replace files in the same folder and click **Reload**. A store install can have separate storage. Keep the old copy paused until you verify your import.
 
-**Updating?** Export a JSON backup, replace the files in the existing folder, and click **Reload**. Keep the extension installed to preserve your history.
-
-[Changelog](CHANGELOG.md) · [Report a bug](https://github.com/Shawkik-Islam-Joha/Sitepulse/issues) · [MIT License](LICENSE)
+[Privacy](website/EDGE-PRIVACY.md) · [Releases](https://github.com/Shawkik-Islam-Joha/SitePulse/releases) · [Support](https://github.com/Shawkik-Islam-Joha/SitePulse/issues) · [MIT License](LICENSE)

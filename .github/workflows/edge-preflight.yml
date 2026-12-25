@@ -19,10 +19,17 @@ jobs:
           sha256sum build/*.zip
           python3 -m zipfile -e build/*.zip "$RUNNER_TEMP/sitepulse"
           mkdir captures
+      - name: Check public listing links independently of the extension
+        continue-on-error: true
+        run: |
+          for page in '' privacy.html; do
+            curl --location --retry 2 --max-time 20 --fail --silent --show-error -w 'SitePulse URL %{url_effective} HTTP %{response_code}\n' "https://shawkik-islam-joha.github.io/SitePulse/$page" -o "$RUNNER_TEMP/page.html"
+            grep -o -m1 '<title>[^<]*</title>' "$RUNNER_TEMP/page.html"
+          done
       - name: Set up the disposable desktop
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xdotool openbox
+          sudo apt-get install -y --no-install-recommends xdotool openbox scrot
           npm install --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
           microsoft-edge --version
       - name: Test in Microsoft Edge
