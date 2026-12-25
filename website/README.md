@@ -2,6 +2,10 @@
 
 The site is built from `website/public` and published to GitHub Pages. The browser never queries the GitHub API for version information.
 
+Edits to `website/` on `main` publish without a new extension release. Internal page and license links include a content revision so they refresh when the text changes. If an open tab still shows older text after deployment, use a hard refresh.
+
+The root README uses the unmodified [Microsoft Edge Add-ons badge](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/add-ons-badge) from [Microsoft's documentation](https://github.com/MicrosoftDocs/edge-developer/blob/main/microsoft-edge/extensions/publish/add-ons-badge-images/microsoft-edge-add-ons-badge.png).
+
 ## Publishing a release
 
 1. Set the extension version in the root manifest. Publish a stable GitHub release with the same tag, such as `v1.3.0` or `1.3.0`.

@@ -1,4 +1,5 @@
 import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -80,19 +81,44 @@ class WebsiteTest(unittest.TestCase):
             self.assertNotIn("Setup", changelog)
             self.assertIn("Choose when tracking starts", changelog)
             self.assertIn("Seasonal recaps", changelog)
-            self.assertIn('href="install.html?release=v1.3.0#updating"', changelog)
+            query = re.search(r'\?release=v1\.3\.0&amp;site=[0-9a-f]{12}', changelog)[0]
+            self.assertIn(f'href="install.html{query}#updating"', changelog)
             home = (output / "index.html").read_text(encoding="utf-8")
-            self.assertIn('class="release" href="changelog.html?release=v1.3.0"', home)
-            self.assertIn('href="install.html?release=v1.3.0"', home)
+            self.assertIn(f'class="release" href="changelog.html{query}"', home)
+            self.assertIn(f'href="install.html{query}"', home)
+            self.assertIn(f'href="privacy.html{query}"', home)
+            self.assertIn(f'href="assets/LICENSE.txt{query}"', home)
             self.assertIn('href="#features"', home)
             self.assertIn('href="' + download + '"', home)
             privacy = (output / "privacy.html").read_text(encoding="utf-8")
-            self.assertIn('href="index.html?release=v1.3.0#faq"', privacy)
-            self.assertIn('href="./?release=v1.3.0"', privacy)
+            self.assertIn(f'href="index.html{query}#faq"', privacy)
+            self.assertIn(f'href="./{query}"', privacy)
             missing = (output / "404.html").read_text(encoding="utf-8")
-            self.assertIn('href="/SitePulse/changelog.html?release=v1.3.0"', missing)
+            self.assertIn(f'href="/SitePulse/changelog.html{query}"', missing)
             self.assertTrue((output / "assets" / "sitepulse.png").is_file())
             self.assertFalse((output / "manifest.json").exists())
+
+    def test_site_edits_refresh_links_without_a_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            source = shutil.copytree(build.SOURCE, Path(d) / "public")
+
+            def privacy_link(name):
+                output = Path(d) / name
+                build.build(self.release, self.manifest, output, history=[])
+                home = (output / "index.html").read_text(encoding="utf-8")
+                return re.search(r'href="(privacy\.html\?[^"]+)"', home)[1]
+
+            with patch.object(build, "SOURCE", source):
+                initial = privacy_link("first")
+                self.assertEqual(initial, privacy_link("unchanged"))
+                page = source / "privacy.html"
+                html = page.read_text(encoding="utf-8")
+                page.write_text(html.replace("©", "Copyright"), encoding="utf-8")
+                edited = privacy_link("edited")
+                self.assertNotEqual(initial, edited)
+                with (source / "assets" / "LICENSE.txt").open("a", encoding="utf-8") as f:
+                    f.write("\n")
+                self.assertNotEqual(edited, privacy_link("license"))
 
     def test_edge_listing_stays_primary_across_github_releases(self):
         listing = ("https://microsoftedge.microsoft.com/addons/detail/"

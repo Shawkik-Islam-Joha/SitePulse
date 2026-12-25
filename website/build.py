@@ -1,5 +1,6 @@
 """Render the static site with one consistent, verified GitHub release."""
 
+import hashlib
 import json
 import re
 import shutil
@@ -129,11 +130,12 @@ def render_history(html, latest, history):
     return before + "\n".join(entries.values()) + "\n" + after
 
 
-def version_links(html, label):
-    """A new release should not navigate to a cached copy of the previous one."""
+def version_links(html, label, revision):
+    """Refresh internal links for site edits as well as extension releases."""
     return re.sub(
-        r'href="((?:/SitePulse/)?(?:index|install|changelog)\.html|\./|/SitePulse/)(?=["#])',
-        lambda match: f'{match[0]}?release={label}',
+        r'href="(?:(?:/SitePulse/)?(?:(?:index|install|changelog|privacy)\.html|assets/LICENSE\.txt)'
+        r'|\./|/SitePulse/)(?=["#])',
+        lambda match: f'{match[0]}?release={label}&amp;site={revision}',
         html,
     )
 
@@ -144,10 +146,14 @@ def build(release, manifest, output, *, history):
     for name in ("index.html", "install.html", "changelog.html"):
         pages[name] = render(pages[name], info, notes=name != "index.html")
     pages["changelog.html"] = render_history(pages["changelog.html"], release, history)
+    # Share one revision across navigation. Identical content keeps the same URLs.
+    digest = hashlib.sha256(json.dumps(pages, sort_keys=True).encode("utf-8"))
+    digest.update((SOURCE / "assets" / "LICENSE.txt").read_bytes())
+    revision = digest.hexdigest()[:12]
     # Use a fresh output directory. A failed build never deploys partial output.
     shutil.copytree(SOURCE, output)
     for name, html in pages.items():
-        (output / name).write_text(version_links(html, info[0]), encoding="utf-8")
+        (output / name).write_text(version_links(html, info[0], revision), encoding="utf-8")
     return info
 
 
