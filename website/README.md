@@ -6,7 +6,11 @@ The site is built from `website/public` and published to GitHub Pages. The brows
 
 1. Set the extension version in the root manifest. Publish a stable GitHub release with the same tag, such as `v1.3.0` or `1.3.0`.
 2. Optionally attach `SitePulse-1.3.0.zip`, `SitePulse-v1.3.0.zip`, or `SitePulse.zip`. These names are checked in that order, ignoring case. The ZIP should contain the packaged extension. Without a matching uploaded ZIP, the download uses GitHub's tagged source archive.
-3. Check **Actions → Publish SitePulse website**. The build reads GitHub’s latest stable release and verifies the tagged manifest before updating the homepage, installation guide and changelog. Existing changelog entries stay intact.
+3. Check **Actions → Publish SitePulse website**. The build reads GitHub’s latest stable release and verifies the tagged manifest before updating the homepage, installation guide and changelog. The first changelog entry always uses that same release. After deployment, check the version badge, ZIP link and first changelog entry together.
+
+## Changelog
+
+Write a short list of changes at the start of each GitHub release. The site shows up to four bullets or a short introductory paragraph and links to the full notes. It reads the latest release plus the first 100 release records, skips drafts and previews, and keeps one entry per version. The curated summaries in `public/changelog.html` are used when available. New versions require no HTML edits.
 
 ## Setup and recovery
 

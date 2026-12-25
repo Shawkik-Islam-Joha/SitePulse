@@ -5,9 +5,10 @@ import re
 import shutil
 import subprocess
 import time
+from html import escape
 from pathlib import Path
 
-REPO = "Shawkik-Islam-Joha/Sitepulse"
+REPO = "Shawkik-Islam-Joha/SitePulse"
 WEB = f"https://github.com/{REPO}"
 SOURCE = Path(__file__).resolve().parent / "public"
 OUTPUT = SOURCE.parents[1] / "build" / "sitepulse"
@@ -61,7 +62,7 @@ def render(html, info, *, notes):
     """Only change marked fields. Historical notes keep their original links."""
     label, download, release_page = info
     for pattern, value, expected in (
-        (r"(<span data-release-version>)[^<]*", label, 1),
+        (r"(<span data-release-version>)[^<]*", label, 1 if notes else 2),
         (r'(data-release-download href=")[^"]*', download, 1),
         (r'(data-release-notes href=")[^"]*', release_page, int(notes)),
     ):
@@ -71,12 +72,70 @@ def render(html, info, *, notes):
     return html
 
 
-def build(release, manifest, output):
+def release_summary(release):
+    """Extract a short, plain-text preview. Never publish release HTML as markup."""
+    lines = (release.get("body") or "").splitlines()
+    bullets = []
+    paragraph = ""
+    for line in lines:
+        line = line.strip()
+        if line.startswith("```") or (line.startswith("#") and (bullets or paragraph)):
+            break
+        if not line or line.startswith("#"):
+            continue
+        line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
+        line = line.replace("**", "").replace("`", "")
+        if re.match(r"^[-*+]\s+", line):
+            bullets.append(line[2:].strip())
+            if len(bullets) == 4:
+                break
+        elif not paragraph:
+            paragraph = line
+    items = bullets or ([paragraph] if paragraph else [])
+    return [escape(item if len(item) <= 300 else item[:297].rstrip() + "…") for item in items]
+
+
+def render_history(html, latest, history):
+    """Pin the exact release used for downloads, even if GitHub lists another first."""
+    before, start, rest = html.partition("<!-- release history -->")
+    template, end, after = rest.partition("<!-- end release history -->")
+    if not start or not end:
+        raise ValueError("Missing changelog markers")
+    # Keep hand-written summaries where available. New releases need no HTML edits.
+    summaries = dict(re.findall(
+        r'<section class="version"><a class="tag" href="[^"]+">v([\d.]+)</a>(.*?)</section>',
+        template, re.S))
+    entries = {}
+    for release in [latest, *history]:
+        try:
+            version = version_of(release)
+        except ValueError:
+            continue  # Skip drafts, previews and non-extension tags in the archive.
+        if version in entries:
+            continue
+        url = f"{WEB}/releases/tag/{release['tag_name']}"
+        content = summaries.get(version)
+        if not content:
+            title = (release.get("name") or "").strip()
+            if not title or title.lower() in (version, "v" + version, "sitepulse v" + version):
+                title = "What’s new"
+            content = f"<h2>{escape(title)}</h2>"
+            items = release_summary(release)
+            if items:
+                content += "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>"
+            content += f'<p><a href="{url}">Full release notes on GitHub</a></p>'
+        entries[version] = (f'<section class="version"><a class="tag" href="{url}">'
+                            f'v{version}</a>{content}</section>')
+    return before + "\n".join(entries.values()) + "\n" + after
+
+
+def build(release, manifest, output, *, history):
     info = resolve(release, manifest)
     pages = {}
     for name in ("index.html", "install.html", "changelog.html"):
         html = (SOURCE / name).read_text(encoding="utf-8")
         pages[name] = render(html, info, notes=name != "index.html")
+    pages["changelog.html"] = render_history(pages["changelog.html"], release, history)
     # Use a fresh output directory. A failed build never deploys partial output.
     shutil.copytree(SOURCE, output)
     for name, html in pages.items():
@@ -88,5 +147,6 @@ if __name__ == "__main__":
     latest = api("releases/latest")
     version_of(latest)  # Validate the tag before it becomes part of the request.
     extension = api("contents/manifest.json?ref=" + latest["tag_name"], raw=True)
-    label, download, _ = build(latest, extension, OUTPUT)
+    history = api("releases?per_page=100")
+    label, download, _ = build(latest, extension, OUTPUT, history=history)
     print(f"SitePulse {label} — {download}")

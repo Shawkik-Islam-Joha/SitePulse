@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -60,17 +61,65 @@ class WebsiteTest(unittest.TestCase):
     def test_real_pages_and_historical_notes(self):
         with tempfile.TemporaryDirectory() as d:
             output = Path(d) / "site"
-            label, download, notes = build.build(self.release, self.manifest, output)
+            older = [dict(self.release, tag_name=tag) for tag in ("v1.2.2", "v1.2.1")]
+            self.release.update(body="## Changes\n\n- **New feature**\n- Faster charts\n\n## Install\n- Setup")
+            label, download, notes = build.build(self.release, self.manifest, output,
+                                                 history=[*older, self.release])
             for page in ["index", "install", "changelog"]:
                 text = (output / (page + ".html")).read_text(encoding="utf-8")
-                self.assertIn(label, text)
+                labels = re.findall(r'<span data-release-version>([^<]+)</span>', text)
+                self.assertEqual(labels, [label] * (2 if page == "index" else 1))
                 self.assertEqual(text.count(download), 1)
                 if page != "index":
                     self.assertIn(notes, text)
             changelog = (output / "changelog.html").read_text(encoding="utf-8")
-            self.assertIn("/releases/tag/v1.2.1", changelog)
+            self.assertEqual(re.findall(r'class="tag" href="([^"]+)"', changelog),
+                             [notes, build.WEB + "/releases/tag/v1.2.2",
+                              build.WEB + "/releases/tag/v1.2.1"])
+            self.assertIn("<li>New feature</li><li>Faster charts</li>", changelog)
+            self.assertNotIn("Setup", changelog)
+            self.assertIn("Choose when tracking starts", changelog)
+            self.assertIn("Seasonal recaps", changelog)
             self.assertTrue((output / "assets" / "sitepulse.png").is_file())
             self.assertFalse((output / "manifest.json").exists())
+
+    def test_122_matches_packaged_zip_and_first_changelog_entry(self):
+        current = dict(self.release, tag_name="v1.2.2", assets=[
+            dict(name="SitePulse-1.2.2.zip", state="uploaded", size=122249)])
+        previous = dict(self.release, tag_name="v1.2.1")
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d) / "site"
+            build.build(current, dict(self.manifest, version="1.2.2"), output,
+                        history=[previous, current])
+            for page in ("index.html", "install.html", "changelog.html"):
+                text = (output / page).read_text(encoding="utf-8")
+                self.assertIn(build.WEB + "/releases/download/v1.2.2/SitePulse-1.2.2.zip", text)
+            changelog = (output / "changelog.html").read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r'class="tag" href="[^"]+">([^<]+)</a>', changelog),
+                             ["v1.2.2", "v1.2.1"])
+
+    def test_archive_filters_nonstable_releases_and_handles_rollback(self):
+        template = (build.SOURCE / "changelog.html").read_text(encoding="utf-8")
+        current = dict(self.release, tag_name="1.2.1")
+        history = [dict(self.release, draft=True), dict(self.release, prerelease=True),
+                   dict(self.release, tag_name="unrelated"), dict(self.release, tag_name="v1.2.1")]
+        text = build.render_history(template, current, history)
+        self.assertEqual(re.findall(r'class="tag" href="([^"]+)"', text),
+                         [build.WEB + "/releases/tag/1.2.1"])
+        self.assertIn("Seasonal recaps", text)
+
+    def test_new_release_uses_escaped_text_or_links_to_github(self):
+        template = (build.SOURCE / "changelog.html").read_text(encoding="utf-8")
+        self.release.update(name="Tools & <tips>", body="Read [the guide](https://example.org) <today>")
+        text = build.render_history(template, self.release, [])
+        self.assertIn("Tools &amp; &lt;tips&gt;", text)
+        self.assertIn("Read the guide &lt;today&gt;", text)
+        self.assertNotIn("example.org", text)
+        empty = build.render_history(template, dict(self.release, body=None), [])
+        self.assertIn("/releases/tag/v1.3.0", empty)
+        self.assertIn("Full release notes on GitHub", empty)
+        with self.assertRaises(ValueError):
+            build.render_history("<main></main>", self.release, [])
 
     @patch("build.time.sleep")
     @patch("build.subprocess.check_output", side_effect=[b"bad data", b'{"tag_name":"v1.3.0"}'])
