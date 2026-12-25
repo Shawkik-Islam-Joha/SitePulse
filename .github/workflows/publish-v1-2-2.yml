@@ -1,0 +1,63 @@
+name: Publish SitePulse v1.2.2
+on:
+  push:
+    branches: [publish/sitepulse-v1.2.2]
+permissions: {}
+concurrency: publish-sitepulse-v1-2-2
+jobs:
+  publish:
+    if: github.repository == 'Shawkik-Islam-Joha/SitePulse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 711630b12c3c44e859d12465821196e99cd4406e
+          persist-credentials: false
+      - name: Rebuild and verify the tested package
+        run: |
+          test "$(git rev-parse HEAD)" = '711630b12c3c44e859d12465821196e99cd4406e'
+          python3 tools/edge/package.py
+          echo 'e14559dabd4a2e6166698e9e8c65cac06a4d8152ef81c8d8869cb0570e741a8f  build/SitePulse-1.2.2.zip' | sha256sum --check
+      - name: Publish the verified ZIP and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/Shawkik-Islam-Joha/SitePulse/commits/main --jq .sha)" = '711630b12c3c44e859d12465821196e99cd4406e'
+          test "$(gh api repos/Shawkik-Islam-Joha/SitePulse/releases/latest --jq .tag_name)" = 'v1.2.1'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## What's new
+          
+          - **Choose when tracking starts.** New installations start with tracking off. The welcome screen explains what SitePulse saves locally. Revisit it under **Settings → Data & Privacy** or use the switch in the popup or dashboard.
+          - **Stay paused after a restore.** Importing a backup while tracking is off keeps it off. Factory Reset clears your data and leaves tracking off.
+          - **Recognize sites with missing icons.** SitePulse shows a colored initial when Edge has no cached icon for a website.
+          
+          In-place updates preserve your history and tracking preference. No additional browser permissions are required.
+          
+          ## Install or update
+          
+          Download [SitePulse-1.2.2.zip](https://github.com/Shawkik-Islam-Joha/SitePulse/releases/download/v1.2.2/SitePulse-1.2.2.zip) and extract it. Open `edge://extensions` or `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`.
+          
+          **Updating an unpacked installation?** Export a JSON backup under **Settings → Data & Privacy** first. Replace the files in the existing extension folder and click **Reload**. Keep the extension installed to preserve your local data.
+          
+          [Privacy policy](https://shawkik-islam-joha.github.io/SitePulse/privacy.html) · [Report an issue](https://github.com/Shawkik-Islam-Joha/SitePulse/issues)
+          
+          **SHA-256** for the extension ZIP  
+          `e14559dabd4a2e6166698e9e8c65cac06a4d8152ef81c8d8869cb0570e741a8f`
+          NOTES
+          gh release create v1.2.2 build/SitePulse-1.2.2.zip --target 711630b12c3c44e859d12465821196e99cd4406e --title 'SitePulse v1.2.2' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release download v1.2.2 --pattern 'SitePulse-1.2.2.zip' --dir "$RUNNER_TEMP/download"
+          cmp build/SitePulse-1.2.2.zip "$RUNNER_TEMP/download/SitePulse-1.2.2.zip"
+  refresh:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh the existing GitHub Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sitepulse-pages.yml --repo Shawkik-Islam-Joha/SitePulse --ref main
