@@ -129,17 +129,25 @@ def render_history(html, latest, history):
     return before + "\n".join(entries.values()) + "\n" + after
 
 
+def version_links(html, label):
+    """A new release should not navigate to a cached copy of the previous one."""
+    return re.sub(
+        r'href="((?:/SitePulse/)?(?:index|install|changelog)\.html|\./|/SitePulse/)(?=["#])',
+        lambda match: f'{match[0]}?release={label}',
+        html,
+    )
+
+
 def build(release, manifest, output, *, history):
     info = resolve(release, manifest)
-    pages = {}
+    pages = {path.name: path.read_text(encoding="utf-8") for path in SOURCE.glob("*.html")}
     for name in ("index.html", "install.html", "changelog.html"):
-        html = (SOURCE / name).read_text(encoding="utf-8")
-        pages[name] = render(html, info, notes=name != "index.html")
+        pages[name] = render(pages[name], info, notes=name != "index.html")
     pages["changelog.html"] = render_history(pages["changelog.html"], release, history)
     # Use a fresh output directory. A failed build never deploys partial output.
     shutil.copytree(SOURCE, output)
     for name, html in pages.items():
-        (output / name).write_text(html, encoding="utf-8")
+        (output / name).write_text(version_links(html, info[0]), encoding="utf-8")
     return info
 
 
