@@ -206,6 +206,8 @@ test('Worker never writes local identifiers, even temporarily, and keeps consent
     await run('PAUSE_TRACKING',{option:'5'});
     assert.equal(local.activeSession,null);
     assert.equal(local.paused.until,now+300000);
+    assert.equal((await send({type:'PAUSE_TRACKING',option:'60'})).ok,false);
+    assert.equal(local.paused.until,now+300000,'Stale prompt must not replace a newer timer');
     alarms.clear();
     await runtime.onStartup.fire();
     assert.equal(alarms.get(alarm).when,local.paused.until);

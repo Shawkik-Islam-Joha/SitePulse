@@ -1,4 +1,4 @@
-import { pauseControl } from '../shared/pause-control.js';
+import { bindTrackingSwitch, pauseControl } from '../shared/pause-control.js';
 import { isLocalFile } from '../shared/local-files.js';
 import { historyView } from '../shared/limit-history.js';
 import { createBrandMark, createIcon, createSiteAvatar } from '../shared/icons.js';
@@ -62,16 +62,7 @@ function setupStaticChrome() {
   dom.nextDayBtn.appendChild(createIcon('chevron_right', 18));
   dom.todayBtn.appendChild(createIcon('chevrons_right', 18));
 
-  dom.trackingToggle.addEventListener('click', async () => {
-    if (!state) return;
-    const next = !state.settings.trackingEnabled;
-    dom.trackingToggle.disabled = true;
-    try {
-      const result = await sendBgMessage({ type: 'TOGGLE_TRACKING', enabled: next });
-      if (!result.ok) showFailure(new Error(result.error));
-      await refresh();
-    } finally { dom.trackingToggle.disabled = false; }
-  });
+  bindTrackingSwitch(dom.trackingToggle, () => state, refresh);
 
   dom.openDashboardBtn.addEventListener('click', () => {
     openDashboard('overview');
@@ -417,6 +408,8 @@ function render() {
   if (!state) return;
   applyTheme(state.settings);
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
+  dom.trackingToggle.setAttribute('aria-haspopup', state.settings.trackingEnabled ? 'dialog' : 'false');
+  dom.trackingToggle.title = state.settings.trackingEnabled ? 'Choose how long to pause tracking' : 'Resume tracking';
   showPause(state);
   renderLiveBanner();
   renderContent();

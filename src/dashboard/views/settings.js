@@ -1,3 +1,4 @@
+import { changeTracking } from '../../shared/pause-control.js';
 import { requestBackup } from './highlights.js';
 import { FILE_KEYS, fileLabel, isLocalFile } from '../../shared/local-files.js';
 import { retentionCard } from './retention.js';
@@ -19,7 +20,7 @@ import {
   normalizeDomainInput, getDayKey, formatDayLabel, showFailure,
 } from '../../shared/utils.js';
 
-function createSwitchRow({ title, desc, checked, onChange }) {
+function createSwitchRow({ title, desc, checked, onChange, prompts = false }) {
   const sw = el(
     'button',
     {
@@ -28,11 +29,13 @@ function createSwitchRow({ title, desc, checked, onChange }) {
       role: 'switch',
       'aria-checked': String(Boolean(checked)),
       'aria-label': title,
+      'aria-haspopup': prompts && checked ? 'dialog' : null,
       onClick: async () => {
         const next = sw.getAttribute('aria-checked') !== 'true';
-        sw.disabled=true;
+        // Keep keyboard focus on the switch while a modal is open.
+        if (!prompts || next) sw.disabled = true;
         try {
-          await onChange(next);
+          if (await onChange(next) === false) return;
           sw.setAttribute('aria-checked',String(next));
         } finally {sw.disabled=false;}
       },
@@ -287,10 +290,11 @@ export async function renderSettingsView(root, ctx) {
       el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Tracking & Display'),
       createSwitchRow({
         title: 'Website tracking',
-        desc: 'Save website names, visits and time in this browser. Pausing stops all timers and limits.',
+        desc: 'Turn off to choose how long to pause tracking and usage limits.',
         checked: s.trackingEnabled,
+        prompts: true,
         onChange: async (next) => {
-          await updateSettings({ trackingEnabled: next });
+          if (!await changeTracking(next, ctx.state.paused)) return false;
           ctx.showToast(next ? 'Tracking enabled' : 'Tracking paused');
           await ctx.refresh(false);
         },

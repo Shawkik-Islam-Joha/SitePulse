@@ -1,0 +1,63 @@
+/* The same prompt fits in the toolbar popup and full-page settings. */
+.pause-dialog {
+  --pause-accent: var(--md-sys-color-primary, var(--accent));
+  --pause-tint: var(--md-sys-color-primary-container, var(--tint));
+  --pause-on-tint: var(--md-sys-color-on-primary-container, var(--accent));
+  box-sizing: border-box;
+  width: min(352px, 100% - 32px);
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: 22px 20px 14px;
+  border: 1px solid var(--md-sys-color-outline-variant, var(--edge));
+  border-radius: 26px;
+  background: var(--md-sys-color-surface-container-high, var(--card));
+  color: var(--md-sys-color-on-surface, var(--ink));
+  box-shadow: 0 14px 40px rgb(0 0 0 / 26%);
+  font-family: inherit;
+}
+.pause-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.pause-heading { display: flex; gap: 12px; align-items: center; }
+.pause-symbol {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--pause-tint);
+  color: var(--pause-on-tint);
+}
+.pause-heading h2 { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.2; }
+.pause-dialog p {
+  margin: 12px 0 18px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant, var(--muted));
+}
+.pause-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.pause-dialog button {
+  margin: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 15px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pause-option { background: var(--pause-tint); color: var(--pause-on-tint); }
+.pause-option[data-duration="tomorrow"], .pause-option[data-duration="off"] { grid-column: 1 / -1; }
+.pause-dialog .pause-option[data-duration="off"] {
+  background: transparent;
+  color: inherit;
+  border-color: var(--md-sys-color-outline-variant, var(--edge));
+}
+.pause-dialog .pause-dismiss {
+  display: block;
+  margin: 10px auto 0;
+  width: 100%;
+  color: var(--pause-accent);
+  background: transparent;
+}
+.pause-dialog button:hover { box-shadow: inset 0 0 0 1px var(--pause-accent); }
+.pause-dialog button:focus-visible { outline: 2px solid var(--pause-accent); outline-offset: 2px; }

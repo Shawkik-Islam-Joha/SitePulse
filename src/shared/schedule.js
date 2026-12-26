@@ -3,7 +3,7 @@ import { addDays, getDayKey, validDay } from './utils.js';
 export const PAUSE_ALARM = 'sitepulse-resume';
 export const PAUSE_OPTIONS = [
   ['5', '5 minutes'], ['15', '15 minutes'], ['30', '30 minutes'],
-  ['60', '1 hour'], ['tomorrow', 'Until tomorrow'], ['off', 'Indefinitely']
+  ['60', '1 hour'], ['tomorrow', 'Until midnight'], ['off', 'Until I turn it back on']
 ];
 
 export function pauseDeadline(option, now) {

@@ -196,7 +196,7 @@ export function applyCommand(s, m, now = Date.now()) {
   const ids = idsOf(s);
   switch (m.type) {
     case 'PAUSE_TRACKING': {
-      if (!s.settings.trackingEnabled && !s.paused) throw new Error('Tracking is already off.');
+      if (!s.settings.trackingEnabled) throw new Error('Tracking is already paused.');
       const until = pauseDeadline(m.option, now);
       s.paused = until ? { startedAt: now, until } : null;
       s.settings.trackingEnabled = false;

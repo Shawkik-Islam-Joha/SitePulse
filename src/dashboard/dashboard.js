@@ -1,5 +1,5 @@
 import { FILE_KEYS } from '../shared/local-files.js';
-import { pauseControl } from '../shared/pause-control.js';
+import { bindTrackingSwitch, pauseControl } from '../shared/pause-control.js';
 import { createBrandMark, createIcon } from '../shared/icons.js';
 import { dismissRecap, getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
 import { applyTheme, getActiveScheme } from '../shared/theme.js';
@@ -240,16 +240,9 @@ function buildSidebarChrome() {
   dom.settingsBtn.dataset.route = 'settings';
   dom.settingsBtn.addEventListener('click', () => navigate('settings'));
 
-  dom.trackingToggle.addEventListener('click', async () => {
-    if (!state) return;
-    const next = !state.settings.trackingEnabled;
-    dom.trackingToggle.disabled=true;
-    try {
-      const reply=await sendBgMessage({type:'TOGGLE_TRACKING',enabled:next});
-      if (!reply.ok) throw new Error(reply.error);
-      showToast(next?'Tracking resumed':'Tracking paused');
-      await refreshStateAndView(false);
-    } finally {dom.trackingToggle.disabled=false;}
+  bindTrackingSwitch(dom.trackingToggle, () => state, async enabled => {
+    showToast(enabled ? 'Tracking resumed' : 'Tracking paused');
+    await refreshStateAndView(false);
   });
 }
 
@@ -270,6 +263,8 @@ function updateSidebarStatus() {
   if (!state) return;
   updateRecapBanner();
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
+  dom.trackingToggle.setAttribute('aria-haspopup', state.settings.trackingEnabled ? 'dialog' : 'false');
+  dom.trackingToggle.title = state.settings.trackingEnabled ? 'Choose how long to pause tracking' : 'Resume tracking';
   showPause(state);
   dom.liveStatus.classList.toggle('hidden', Boolean(state.paused));
   clearEl(dom.liveStatus);
