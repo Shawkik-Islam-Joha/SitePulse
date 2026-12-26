@@ -1,4 +1,4 @@
-import { isLocalFile } from '../shared/local-files.js';
+import { fileEnabled, isLocalFile } from '../shared/local-files.js';
 import { MAX_RECENT_SESSIONS, MAX_CHECKPOINT_GAP_MS } from '../shared/constants.js';
 import { createEmptyDay } from '../shared/storage.js';
 import { generateId, getDayKey, resolveCategoryId, splitDurationByHour, validDay } from '../shared/utils.js';
@@ -126,7 +126,7 @@ export function activate(state, tab, domain, now) {
 // midnight so each day's longest duration and session history agree with its own usage.
 export function checkpoint(state, now) {
   const a = state.activeSession;
-  if (!a || (isLocalFile(a.domain) && !state.settings.trackLocalFiles)) return 0;
+  if (!a || (isLocalFile(a.domain) && !fileEnabled(state.settings, a.domain))) return 0;
   const delta = now - a.lastCheckpointTime;
   if (delta < 0 || delta > MAX_CHECKPOINT_GAP_MS || a.pausedReason) {
     state.diagnostics.lastGapCappedAt = now;

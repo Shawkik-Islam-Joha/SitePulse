@@ -1,3 +1,4 @@
+import { pauseControl } from '../shared/pause-control.js';
 import { createBrandMark, createIcon } from '../shared/icons.js';
 import { dismissRecap, getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
 import { applyTheme, getActiveScheme } from '../shared/theme.js';
@@ -262,10 +263,14 @@ function updateActiveNav() {
   dom.settingsBtn.classList.toggle('active', currentRoute === 'settings');
 }
 
+const showPause = pauseControl(document.getElementById('pauseControl'), () => refreshStateAndView(false));
+
 function updateSidebarStatus() {
   if (!state) return;
   updateRecapBanner();
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
+  showPause(state);
+  dom.liveStatus.classList.toggle('hidden', Boolean(state.paused));
   clearEl(dom.liveStatus);
 
   if (!state.settings.trackingEnabled) {

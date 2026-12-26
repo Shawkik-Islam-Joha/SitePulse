@@ -239,3 +239,17 @@ body {
   font-weight: 600;
   color: var(--md-sys-color-on-surface-variant);
 }
+
+.tracking-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--md-sys-color-surface-container-high);
+}
+.tracking-strip .live-banner { flex: 1; min-width: 0; padding: 5px 0; }
+.tracking-strip .live-banner.paused { padding-inline: 12px; border-radius: var(--shape-lg); }
+.tracking-strip .pause-control { width: 106px; flex-shrink: 0; margin-left: auto; }
+.tracking-strip .live-banner.hidden + .pause-control { width: 100%; }
+.tracking-strip .pause-timer { flex-wrap: nowrap; }
+.tracking-strip .live-banner .tabular { flex-shrink: 0; }

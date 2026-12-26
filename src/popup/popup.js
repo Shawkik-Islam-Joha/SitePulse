@@ -1,3 +1,4 @@
+import { pauseControl } from '../shared/pause-control.js';
 import { isLocalFile } from '../shared/local-files.js';
 import { historyView } from '../shared/limit-history.js';
 import { createBrandMark, createIcon, createSiteAvatar } from '../shared/icons.js';
@@ -138,9 +139,11 @@ function switchTab(tab) {
   renderContent();
 }
 
+const showPause = pauseControl(document.getElementById('pauseControl'), refresh);
+
 function renderLiveBanner() {
   clearEl(dom.liveBanner);
-  if (!state) {
+  if (!state || state.paused) {
     dom.liveBanner.classList.add('hidden');
     return;
   }
@@ -414,6 +417,7 @@ function render() {
   if (!state) return;
   applyTheme(state.settings);
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
+  showPause(state);
   renderLiveBanner();
   renderContent();
 }
@@ -455,7 +459,7 @@ async function boot() {
     // Do not reset the selected past revision on unrelated live checkpoints.
     if (activeTab === 'limits' && selectedDayKey !== getDayKey() &&
         !Object.keys(changes).some(k => ['day:' + selectedDayKey, 'rules:' + selectedDayKey,
-          'settings', 'categories', 'domainCategories', 'limits'].includes(k))) return;
+          'paused', 'settings', 'categories', 'domainCategories', 'limits'].includes(k))) return;
     void refresh();
   });
 

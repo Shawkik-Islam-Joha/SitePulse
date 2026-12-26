@@ -1,3 +1,4 @@
+import { readPause, readReminder } from './schedule.js';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, RETENTION_OPTIONS, SCHEMA_VERSION } from './constants.js';
 import { validDay } from './utils.js';
 import { checkSettings, object, validActivity } from './validation.js';
@@ -31,6 +32,7 @@ export function createDefaultState() {
     schemaVersion: SCHEMA_VERSION,
     settings: {
       ...DEFAULT_SETTINGS,
+      excludedFileTypes: [],
       excludedDomains: []
     },
     categories: DEFAULT_CATEGORIES.map(c => ({
@@ -40,6 +42,8 @@ export function createDefaultState() {
     domainMeta: {},
     days: {},
     limitHistory: {},
+    paused: null,
+    backupReminder: readReminder(),
     dismissedRecapYear: null,
     retention: { days: 0, checkedOn: '' },
     recentSessions: [],
@@ -63,6 +67,10 @@ export function normalizeState(raw) {
     state.retention = { days: raw.retention.days, checkedOn: raw.retention.checkedOn };
   }
   if (object(raw.settings)) state.settings = checkSettings(raw.settings);
+  if (raw.schemaVersion === SCHEMA_VERSION && raw.settings?.trackingEnabled === false) {
+    state.paused = readPause(raw.paused);
+  }
+  state.backupReminder = readReminder(raw.backupReminder);
   if (Array.isArray(raw.categories) && raw.categories.length) state.categories = raw.categories.filter(c => object(c) && c.id && typeof c.name === 'string');
   if (!state.categories.some(c => c.id === 'uncategorized')) state.categories.push({
     ...DEFAULT_CATEGORIES.at(-1)
@@ -102,7 +110,7 @@ export async function getState() {
 }
 
 export async function getDayState(keys) {
-  const fields = ['schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
+  const fields = ['paused', 'schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
   const raw = await chrome.storage.local.get([...fields, ...keys.map(dayKey), ...keys.map(historyKey)]);
   if (raw.schemaVersion !== SCHEMA_VERSION) return getState();
   return normalizeState(raw);
@@ -121,6 +129,8 @@ export async function exportAllData() {
   // File tracking consent belongs to this profile. Only the history travels.
   const backupSettings = { ...settings };
   delete backupSettings.trackLocalFiles;
+  delete backupSettings.excludedFileTypes;
+  delete backupSettings.includeFilesInGoal;
   return {
     app: 'SitePulse',
     exportedAt: new Date().toISOString(),
@@ -166,6 +176,11 @@ async function change(type, fields = {}) {
   if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
   return result;
 }
+export const pauseTracking = option => change('PAUSE_TRACKING', { option });
+export const endPause = (until, resume) => change('END_PAUSE', { until, resume });
+export const setFileType = (key, enabled) => change('FILE_TYPE', { key, enabled });
+export const clearFileHistory = () => change('CLEAR_FILES');
+export const setReminder = action => change('BACKUP_REMINDER', { action });
 export const dismissRecap = year => change('DISMISS_RECAP', { year });
 export const previewRetention = days => change('RETENTION_PREVIEW', { days });
 export const applyRetention = token => change('RETENTION_APPLY', { token });

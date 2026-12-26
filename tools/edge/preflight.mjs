@@ -191,6 +191,50 @@ try {
     assert.equal(await button(detail,'Set 30m Limit').count(),0);
     await button(detail,'Done').click();
     await filter.selectOption('all');
+    await view.getByRole('region',{name:'Local file statistics'}).waitFor();
+    const webTime = state => Object.entries(state).filter(([key])=>key.startsWith('day:'))
+      .reduce((sum,[,day])=>sum+(day?.sites?.['127.0.0.1']?.ms || 0),0);
+    const webBefore = webTime(await saved());
+    assert.ok(webBefore > 0);
+    await nav('Settings');
+    await view.getByLabel('Local PDFs',{exact:true}).uncheck();
+    await view.waitForFunction(async()=> (await chrome.storage.local.get('settings')).settings.excludedFileTypes.includes('local:pdf'));
+    await view.getByRole('switch',{name:'Include local files in daily goal'}).click();
+    await view.waitForFunction(async()=> !(await chrome.storage.local.get('settings')).settings.includeFilesInGoal);
+    await fileSwitch.click();
+    await view.waitForFunction(async()=> (await chrome.storage.local.get('settings')).settings.trackLocalFiles);
+    await fixture.bringToFront();
+    await flush();
+    assert.equal((await checkPrivacy()).activeSession,null);
+    await view.bringToFront();
+    await fileSwitch.click();
+    await view.waitForFunction(async()=> !(await chrome.storage.local.get('settings')).settings.trackLocalFiles);
+    await button(view,'Delete all local file history').click();
+    await button(view.getByRole('dialog'),'Delete file history').click();
+    await button(view,'Delete all local file history').waitFor({state:'detached'});
+    const cleared = await checkPrivacy();
+    assert.equal(webTime(cleared),webBefore);
+    for (const [key, day] of Object.entries(cleared)) {
+      if (key.startsWith('day:') && day) assert.doesNotMatch(JSON.stringify(day), /local:/);
+    }
+    console.log('PASS file type filter, goal preference and file-only deletion');
+    const reminder = view.getByRole('switch',{name:'Backup reminder',exact:true});
+    assert.equal(await reminder.getAttribute('aria-checked'),'false');
+    await reminder.click();
+    await view.waitForFunction(async()=> Boolean((await chrome.storage.local.get('backupReminder')).backupReminder.nextOn));
+    // Simulate a due date without sending a real OS notification in CI.
+    await view.evaluate(async()=>{
+      const {getDayKey}=await import('/src/shared/utils.js');
+      await chrome.storage.local.set({backupReminder:{nextOn:getDayKey(),notifiedOn:getDayKey(),requestedOn:''}});
+    });
+    await nav('Dashboard');
+    await button(view,'Remind me in 7 days').click();
+    await view.locator('.backup-banner').waitFor({state:'detached'});
+    assert.equal(await view.evaluate(async()=>{
+      const {getDayKey,addDays}=await import('/src/shared/utils.js');
+      return (await chrome.storage.local.get('backupReminder')).backupReminder.nextOn === addDays(getDayKey(),7);
+    }),true);
+    console.log('PASS opt-in backup reminder and dashboard snooze');
     console.log('PASS local HTML and PDF opt-in, storage privacy, dashboard and opt-out');
   } finally {
     await fixture.close();
@@ -213,6 +257,14 @@ try {
   console.log('PASS limit validation, history, diagnostics');
   const popup=await context.newPage();
   await popup.goto(base+'/src/popup/popup.html');
+  await popup.getByRole('combobox',{name:'Pause tracking'}).selectOption('15');
+  await button(popup,'Resume now').waitFor();
+  await view.bringToFront();
+  await view.reload();
+  await button(view,'Resume now').click();
+  await popup.bringToFront();
+  await popup.locator('#trackingToggle[aria-checked=true]').waitFor();
+  console.log('PASS temporary pause in popup and resume from reloaded dashboard');
   await popup.getByRole('tab',{name:'Usage Limits'}).click();
   await popup.getByText('example.test',{exact:true}).waitFor();
   await popup.getByRole('switch',{name:'Toggle website tracking'}).click();
@@ -227,6 +279,9 @@ try {
   await view.reload();
   await view.getByLabel('Date range preset').selectOption('7d');
   await view.locator('.site-row').first().waitFor();
+  await view.locator('.insights .insight').first().waitFor();
+  assert.ok(await view.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('PASS Smart Insights with synthetic history');
   await shot(view,'01-dashboard');
   // Fresh test profiles have no icon for the synthetic history. Confirm the
   // browser placeholder leaves a letter, and an actual image still wins.

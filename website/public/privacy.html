@@ -14,18 +14,22 @@
 <h2>What the extension uses</h2>
 <p>The browser provides tab events that can include URLs. When tracking is enabled, SitePulse reads the active tab’s address to identify its website and apply limits. It stores domain names, time spent, hourly totals, visit counts, recent session times, settings, exclusions, categories, and limit revisions and diagnostics in local extension storage. InPrivate windows and internal browser pages are excluded. SitePulse does not read page content, sell your information, or upload browsing records.</p>
 <p>SitePulse counts one eligible tab at a time. By default, a non-muted audible tab in the last focused browser window can keep counting while you use another app. You can disable this in Settings.</p>
-<h2>Optional local files in v1.3.0</h2>
-<p><strong>Settings → Tracking &amp; Display → Track local files</strong> is off by default, including on upgrade. Both tracking switches must be on. When a local file is open in an eligible browser tab, SitePulse checks the file extension in memory and groups time and sessions by type (PDF, HTML, image, video, audio, text or other). It does not save local filenames, paths, addresses or tab titles, read file contents, scan folders or monitor other apps. Website limits do not apply to local files.</p>
+<h2>Optional local files since v1.3.0</h2>
+<p><strong>Settings → Tracking &amp; Display → Track local files</strong> is off by default. Upgrades preserve your choice. Both tracking switches must be on. When a local file is open in an eligible browser tab, SitePulse checks the file extension in memory and groups time and sessions by type (PDF, HTML, image, video, audio, text or other). It does not save local filenames, paths, addresses or tab titles, read file contents, scan folders or monitor other apps. Website limits do not apply to local files.</p>
 <p>File types and timing can appear in the dashboard, exports and recaps. Turning this option off keeps past totals. Open a file type in Dashboard and choose <strong>Delete history</strong> to erase its records. Importing a backup cannot enable local file tracking.</p>
+<p>In v1.4.0 you can select file types, exclude file time from your daily goal and use <strong>Delete all local file history</strong> in Settings to clear file records while keeping website records. File preferences stay in this browser profile.</p>
+<h2>Insights, timed pauses and reminders in v1.4.0</h2>
+<p>Smart Insights calculates patterns on your device. Timed pauses store start and end times locally. Tracking and limit enforcement resume automatically when the pause ends and your browser is active. Choose <strong>Stay paused</strong> to cancel the timer.</p>
+<p>The backup reminder is off by default. SitePulse stores the dates of your JSON export request, next reminder and last reminder attempt locally. If enabled, a dashboard message and a generic browser notification, when permitted, remind you after 30 days. You can postpone for seven days. SitePulse cannot confirm that you saved a download. It never automatically exports or uploads your data.</p>
 <h2>Temporary information</h2>
 <p>To return you to a page after a snooze, SitePulse temporarily stores its full destination URL, including any path, query or fragment, with embedded credentials removed, in browser session storage. The address on the pause screen uses a random reference. The stored destination is removed on use, departure, tab closure, applicable history deletion, later date cleanup, or browser restart.</p>
 <p>Retention previews temporarily store affected dates and counts in session storage. Dashboard links can contain a domain and date. Limit notifications may show a website or category name.</p>
 <h2>Permissions</h2>
 <dl>
-<dt>Tabs</dt><dd>Identify the active website, pause a site at its limit and, if enabled in v1.3.0, identify the local file type.</dd>
+<dt>Tabs</dt><dd>Identify the active website, pause a site at its limit and, if enabled in v1.3.0 or later, identify the local file type.</dd>
 <dt>Storage</dt><dd>Save local records, preferences, and temporary session information.</dd>
-<dt>Idle and alarms</dt><dd>Pause when you’re away, update time totals, and check limits.</dd>
-<dt>Notifications</dt><dd>Show limit reminders and notification tests.</dd>
+<dt>Idle and alarms</dt><dd>Pause when you’re away, update time totals, check limits and resume timed pauses.</dd>
+<dt>Notifications</dt><dd>Show limit reminders, notification tests and optional backup reminders.</dd>
 <dt>Favicon</dt><dd>Request website icons through the browser’s favicon service.</dd>
 </dl>
 <h2>Your choices</h2>

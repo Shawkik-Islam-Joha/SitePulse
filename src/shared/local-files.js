@@ -36,3 +36,8 @@ export function localFileKey(rawUrl) {
     return '';
   }
 }
+
+export const FILE_KEYS = Object.freeze([...types.keys()]);
+export function fileEnabled(settings, key) {
+  return settings.trackLocalFiles && isLocalFile(key) && !settings.excludedFileTypes.includes(key);
+}

@@ -1,3 +1,5 @@
+import { FILE_KEYS, isLocalFile } from '../shared/local-files.js';
+import { pauseDeadline, updateReminder } from '../shared/schedule.js';
 import { forgetRuleHistory } from './history.js';
 import { cutoffFor } from './retention.js';
 import { SCHEMA_VERSION, MAX_RECENT_SESSIONS } from '../shared/constants.js';
@@ -6,9 +8,10 @@ import { checkSettings, checkCategory, checkLimit, readBackup, validHost, validA
 import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
 import { idsOf, rebuild } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
-const config = ['dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
-export const writes = new Set(['DISMISS_RECAP', 'RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
-export const fullRead = new Set(['RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
+const config = ['paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
+export const writes = new Set(['PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
+  'DISMISS_RECAP', 'RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
+export const fullRead = new Set(['CLEAR_FILES', 'RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
 
 // Shard by local day so an alarm's read and write volume is independent of archive length.
 export async function readWorkingSet(now) {
@@ -112,11 +115,14 @@ function restore(state, msg, now) {
   const source = readBackup(msg.payload);
   if (msg.mode === 'replace') {
     // Dismissal belongs to this browser, independently of imported history.
-    const { dismissedRecapYear } = state;
+    const { dismissedRecapYear, backupReminder } = state;
     // A backup can pause tracking, but cannot opt a paused browser back in.
     if (!state.settings.trackingEnabled) source.settings.trackingEnabled = false;
     source.settings.trackLocalFiles = state.settings.trackLocalFiles;
-    Object.assign(state, createDefaultState(), source, { dismissedRecapYear });
+    source.settings.excludedFileTypes = state.settings.excludedFileTypes;
+    source.settings.includeFilesInGoal = state.settings.includeFilesInGoal;
+    // A replace while paused stays off indefinitely. Never import a restart timer.
+    Object.assign(state, createDefaultState(), source, { dismissedRecapYear, backupReminder });
     rebuild(state);
     return {
       skipped: 0
@@ -189,6 +195,43 @@ const stale = () => {
 export function applyCommand(s, m, now = Date.now()) {
   const ids = idsOf(s);
   switch (m.type) {
+    case 'PAUSE_TRACKING': {
+      if (!s.settings.trackingEnabled && !s.paused) throw new Error('Tracking is already off.');
+      const until = pauseDeadline(m.option, now);
+      s.paused = until ? { startedAt: now, until } : null;
+      s.settings.trackingEnabled = false;
+      s.activeSession = null;
+      s.resume = {};
+      break;
+    }
+    case 'END_PAUSE':
+      // An old popup must never resume an indefinite pause from another tab.
+      if (!s.paused || s.paused.until !== m.until || typeof m.resume !== 'boolean') stale();
+      s.paused = null;
+      s.settings.trackingEnabled = m.resume;
+      break;
+    case 'BACKUP_REMINDER':
+      s.backupReminder = updateReminder(s.backupReminder, m.action, getDayKey(now));
+      break;
+    case 'FILE_TYPE': {
+      if (!isLocalFile(m.key) || typeof m.enabled !== 'boolean') throw new Error('Invalid file type choice.');
+      // Apply just the selected change so two settings tabs cannot overwrite each other.
+      const excluded = new Set(s.settings.excludedFileTypes);
+      if (m.enabled) excluded.delete(m.key);
+      else excluded.add(m.key);
+      s.settings.excludedFileTypes = [...excluded];
+      break;
+    }
+    case 'CLEAR_FILES':
+      for (const key of FILE_KEYS) {
+        forgetRuleHistory(s, key);
+        for (const day of Object.values(s.days)) if (day?.sites) delete day.sites[key];
+        delete s.resume[key];
+      }
+      if (isLocalFile(s.activeSession?.domain)) s.activeSession = null;
+      s.recentSessions = s.recentSessions.filter(r => !isLocalFile(r.domain));
+      rebuild(s);
+      break;
     case 'DISMISS_RECAP':
       if (!Number.isInteger(m.year) || m.year !== recapYear(now)) {
         throw new Error('The recap season has changed. Refresh the dashboard.');
@@ -206,6 +249,7 @@ export function applyCommand(s, m, now = Date.now()) {
           ...s.settings,
           ...patch
         });
+        if (Object.hasOwn(patch, 'trackingEnabled')) s.paused = null;
         if (!s.settings.trackingEnabled) s.resume = {};
         return {
           enabled: s.settings.trackingEnabled

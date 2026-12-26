@@ -1,9 +1,10 @@
-import { isLocalFile, localFileKey } from '../shared/local-files.js';
+import { PAUSE_ALARM, reminderDue } from '../shared/schedule.js';
+import { fileEnabled, isLocalFile, localFileKey } from '../shared/local-files.js';
 import { recordRules } from './history.js';
 import { approveRetention, cancelReview, previewRetention, retentionDue, sweep } from './retention.js';
 import { HEARTBEAT_ALARM_NAME, LIMIT_ALARM_NAME } from '../shared/constants.js';
 import { getState } from '../shared/storage.js';
-import { formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
+import { addDays, formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
 import { applyCommand, commit, fullRead, prepare, readWorkingSet, writes } from './database.js';
 import { activate, anomalies, checkpoint, endVisit, prune } from './records.js';
 import { blockAction, enforce, evaluate, forgetBlock, logIssue, purgeBlocks, schedule } from './limits.js';
@@ -111,7 +112,7 @@ async function context(state) {
     }
     if (tab.url?.startsWith('file:')) {
       const key = state.settings.trackLocalFiles && localFileKey(tab.url);
-      if (!key) return { reason: 'ignored' };
+      if (!fileEnabled(state.settings, key)) return { reason: 'ignored' };
       // Drop the raw tab at the classification boundary.
       return { tab: { id: tab.id, windowId: tab.windowId }, norm: { domain: key } };
     }
@@ -146,6 +147,33 @@ async function badge(s) {
   } catch {/* Optional toolbar decoration has no effect on accounting. */}
 }
 
+// Alarms only wake the worker. The persisted deadline is authoritative even
+// after a restart, a delayed alarm, or a manual cancellation on another page.
+async function syncPauseAlarm(paused) {
+  try {
+    const alarm = await chrome.alarms.get(PAUSE_ALARM);
+    if (paused && alarm?.scheduledTime !== paused.until) {
+      await chrome.alarms.create(PAUSE_ALARM, { when: paused.until });
+    } else if (!paused && alarm) await chrome.alarms.clear(PAUSE_ALARM);
+  } catch {
+    // The regular heartbeat and the next browser event also check the deadline.
+  }
+}
+
+async function notifyBackup() {
+  try {
+    if (await chrome.notifications.getPermissionLevel() === 'granted') {
+      await chrome.notifications.create('sitepulse-backup', {
+        type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: 'SitePulse backup reminder',
+        message: 'Open SitePulse to export a private JSON backup of your history and settings.'
+      });
+    }
+  } catch {
+    // The dashboard reminder stays available when OS notifications are disabled.
+  }
+}
+
 async function sync(reason, now, msg = null) {
   const archiveEdit = fullRead.has(msg?.type) && msg.type !== 'RETENTION_APPLY';
   let all = fullRead.has(msg?.type);
@@ -158,7 +186,12 @@ async function sync(reason, now, msg = null) {
   const previousHistory = all ? Object.keys(state.limitHistory) : [];
   const touched = all && !archiveEdit ? new Set([getDayKey(now)]) : null;
   const fresh = reason === 'startup' || reason === 'installed' || invalidateClock;
-  if (fresh) {
+  const expired = state.paused && now >= state.paused.until;
+  if (expired) {
+    state.paused = null;
+    state.settings.trackingEnabled = true;
+  }
+  if (fresh || expired) {
     state.activeSession = null;
     state.resume = {};
   }
@@ -174,6 +207,8 @@ async function sync(reason, now, msg = null) {
   const discard = ['CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'RESET_ACTIVE_SESSION'].includes(msg?.type)
     || (msg?.type === 'RESTORE' && msg.mode === 'replace');
   if (discard) state.activeSession = null;
+  const clearingFiles = msg?.type === 'CLEAR_FILES';
+  if (clearingFiles && isLocalFile(state.activeSession?.domain)) state.activeSession = null;
   const priorUsage = Boolean(state.days[getDayKey(now)]?.totalMs);
   const startedAt = state.activeSession?.lastCheckpointTime;
   const credited = checkpoint(state, now);
@@ -184,17 +219,17 @@ async function sync(reason, now, msg = null) {
   }
   const ruleEdit = ['LIMIT', 'ENABLE_LIMIT', 'DELETE_LIMIT'].includes(msg?.type);
   const recategorized = ['ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY', 'RESTORE'].includes(msg?.type);
-  if (!discard && msg?.type !== 'FORGET_SITE') recordRules(state, now, { priorUsage });
+  if (!discard && !clearingFiles && msg?.type !== 'FORGET_SITE') recordRules(state, now, { priorUsage });
   let result = {};
   if (msg) {
     try {
       result = msg.type === 'RETENTION_APPLY'
         ? await approveRetention(state, msg, now)
         : applyCommand(state, msg, now);
-      if (['CLEAR_HISTORY', 'RESET_ALL', 'RESTORE', 'FORGET_SITE'].includes(msg.type)) {
+      if (['CLEAR_FILES', 'CLEAR_HISTORY', 'RESET_ALL', 'RESTORE', 'FORGET_SITE'].includes(msg.type)) {
         await session.remove('retentionReview');
       }
-      if (!discard && msg.type !== 'FORGET_SITE') {
+      if (!discard && !clearingFiles && msg.type !== 'FORGET_SITE') {
         recordRules(state, now, {
           edit: ruleEdit, recategorized,
           priorUsage: Boolean(state.days[getDayKey(now)]?.totalMs)
@@ -218,17 +253,22 @@ async function sync(reason, now, msg = null) {
     tab,
     norm
   } = current;
+  const today = getDayKey(now);
+  const reminder = state.backupReminder;
+  const notify = reminderDue(reminder, today) &&
+    (!reminder.notifiedOn || addDays(reminder.notifiedOn, 30) <= today);
+  // Commit before notifying. A second wake or tab cannot send the same alert.
+  if (notify) reminder.notifiedOn = today;
   const commitOptions = {
     all,
-    configuration: Boolean(msg),
+    configuration: Boolean(msg || expired || notify),
     previousKeys,
     previousHistory,
     touched
   };
-  if (!state.settings.trackLocalFiles) {
-    if (isLocalFile(state.activeSession?.domain)) state.activeSession = null;
-    for (const key of Object.keys(state.resume)) if (isLocalFile(key)) delete state.resume[key];
-  }
+  const disabledFile = key => isLocalFile(key) && !fileEnabled(state.settings, key);
+  if (disabledFile(state.activeSession?.domain)) state.activeSession = null;
+  for (const key of Object.keys(state.resume)) if (disabledFile(key)) delete state.resume[key];
   if (!tab) {
     endVisit(state);
     if (current.reason === 'off') state.resume = {};
@@ -256,6 +296,10 @@ async function sync(reason, now, msg = null) {
       });
     } else await commit(state, commitOptions);
   }
+  if (fresh || msg || expired || reason === 'heartbeat' || reason === 'resume') {
+    await syncPauseAlarm(state.paused);
+  }
+  if (notify) await notifyBackup();
   if (fresh || reason === 'heartbeat' || all) {
     await purgeBlocks(now, ['CLEAR_HISTORY', 'RESET_ALL'].includes(msg?.type) || msg?.type === 'RESTORE' && msg.mode === 'replace', msg?.type === 'FORGET_SITE' ? msg.domain : null);
   }
@@ -407,6 +451,7 @@ chrome.idle.onStateChanged.addListener(state => event('idle-' + state));
 chrome.alarms.onAlarm.addListener(({
   name
 }) => {
+  if (name === PAUSE_ALARM) return event('resume');
   if (name === HEARTBEAT_ALARM_NAME) return event('heartbeat');
   if (name === LIMIT_ALARM_NAME) return event('limit');
 });

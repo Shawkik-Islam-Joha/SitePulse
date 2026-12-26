@@ -1,3 +1,5 @@
+import { goalUsage } from '../../shared/insights.js';
+import { backupBanner, filePanel, insightPanel } from './highlights.js';
 import { isLocalFile, LOCAL_FILES } from '../../shared/local-files.js';
 import { CHART_SERIES_COLORS_DARK, CHART_SERIES_COLORS_LIGHT } from '../../shared/constants.js';
 import { disposeCharts, renderMiniBarChart, renderPieChart, renderUsageChart } from '../../shared/charts.js';
@@ -605,7 +607,10 @@ export async function renderOverviewView(root, ctx) {
 
   // --- Total Usage Stats 2x2 KPI Grid (Screenshot 2 right) ---
   const goalMs = Math.max(60_000, Number(ctx.state.settings.dailyGoalMs || 4 * 3600_000));
-  const goalPct = Math.round((agg.avgDailyMs / goalMs) * 100);
+  const { settings, days } = ctx.state;
+  const goalTotal = range.dayKeys.reduce((sum, date) => sum + goalUsage(days[date], settings), 0);
+  const goalPct = Math.round(goalTotal / Math.max(range.dayKeys.length, 1) / goalMs * 100);
+  const goalScope = settings.includeFilesInGoal ? 'Goal' : 'Web goal';
 
   const kpiColumn = el(
     'section',
@@ -666,8 +671,8 @@ export async function renderOverviewView(root, ctx) {
                 'span',
                 { className: 'kpi-sub' },
                 agg.peakHour.ms > 0
-                  ? `${formatDuration(agg.peakHour.ms, 'compact')} · Goal ${goalPct}%`
-                  : `Daily goal: ${formatDuration(goalMs, 'compact')}`
+                  ? `${formatDuration(agg.peakHour.ms, 'compact')} · ${goalScope} ${goalPct}%`
+                  : `${goalScope} ${formatDuration(goalMs, 'compact')}`
               )
             : [
                 el(
@@ -678,7 +683,7 @@ export async function renderOverviewView(root, ctx) {
                     style: { width: `${Math.min(100, goalPct)}%` },
                   })
                 ),
-                el('span', { className: 'kpi-sub' }, `Target: ${formatDuration(goalMs, 'compact')} / day`),
+                el('span', { className: 'kpi-sub' }, `${goalScope} ${formatDuration(goalMs, 'compact')} / day`),
               ]
         )
       )
@@ -843,7 +848,17 @@ export async function renderOverviewView(root, ctx) {
   );
 
   root.appendChild(header);
+  const reminder = backupBanner(ctx);
+  if (reminder) root.appendChild(reminder);
   root.appendChild(el('div', { className: 'overview-top-grid' }, chartCard, kpiColumn));
+  if (!ui.searchQuery && ui.filterCategory === 'all' && range.endKey === todayKey &&
+      (ui.preset === 'day' || ui.preset === '7d')) {
+    root.appendChild(insightPanel(ctx.state));
+  }
+  if (!ui.searchQuery && (ui.filterCategory === 'all' || ui.filterCategory === LOCAL_FILES.id)) {
+    const files = filePanel(unfilteredAgg, range, row => openSiteDetailModal(ctx, row, range));
+    if (files) root.appendChild(files);
+  }
   root.appendChild(el('div', { className: 'overview-bottom-grid' }, usageListCard, chartsStack));
 
   // Helper to re-render cleanly when local filters change (preserving search focus)

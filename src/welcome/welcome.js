@@ -6,10 +6,11 @@ const status = document.querySelector('#status');
 const error = document.querySelector('#error');
 let saving = false;
 
-function show(settings) {
+function show({settings, paused}) {
   const enabled = settings?.trackingEnabled === true;
   status.textContent = enabled
     ? 'Tracking is on. Change your choice at any time.'
+    : paused?.until ? 'Tracking is paused until ' + new Date(paused.until).toLocaleString() + '. Choose Keep tracking off to cancel the timer.'
     : 'Tracking is off. Closing this page leaves it off.';
   start.textContent = enabled ? 'Keep tracking on' : 'Enable tracking';
   stop.textContent = enabled ? 'Pause tracking' : 'Keep tracking off';
@@ -34,10 +35,13 @@ async function choose(enabled) {
 start.addEventListener('click', () => choose(true));
 stop.addEventListener('click', () => choose(false));
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.settings) show(changes.settings.newValue);
+  if (area === 'local' && (changes.settings || changes.paused)) void load();
 });
-try {
-  show((await chrome.storage.local.get('settings')).settings);
-} catch {
-  status.textContent = 'Unable to read settings. Reload this page to retry.';
+async function load() {
+  try {
+    show(await chrome.storage.local.get(['settings', 'paused']));
+  } catch {
+    status.textContent = 'Unable to read settings. Reload this page to retry.';
+  }
 }
+await load();

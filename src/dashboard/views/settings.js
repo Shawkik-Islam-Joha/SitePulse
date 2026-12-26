@@ -1,3 +1,5 @@
+import { requestBackup } from './highlights.js';
+import { FILE_KEYS, fileLabel, isLocalFile } from '../../shared/local-files.js';
 import { retentionCard } from './retention.js';
 import { MAX_BACKUP_BYTES, readBackup } from '../../shared/validation.js';
 import { MATERIAL_SEED_PRESETS } from '../../shared/constants.js';
@@ -5,7 +7,7 @@ import { createIcon } from '../../shared/icons.js';
 import {
   clearAllData,
   clearUsageData,
-  exportAllData,
+  clearFileHistory, setFileType, setReminder,
   importAllData,
   updateSettings,
   setExclusion,
@@ -14,7 +16,7 @@ import {
   buildCsvFromRange,
   downloadTextFile,
   el,
-  normalizeDomainInput, getDayKey, showFailure,
+  normalizeDomainInput, getDayKey, formatDayLabel, showFailure,
 } from '../../shared/utils.js';
 
 function createSwitchRow({ title, desc, checked, onChange }) {
@@ -49,6 +51,52 @@ function createSwitchRow({ title, desc, checked, onChange }) {
     ),
     sw
   );
+}
+
+function fileOptions(ctx) {
+  const { settings, days } = ctx.state;
+  const hasFiles = Object.values(days).some(day => Object.keys(day.sites || {}).some(isLocalFile));
+  const choices = FILE_KEYS.map(key => {
+    const input = el('input', { type: 'checkbox', checked: !settings.excludedFileTypes.includes(key) });
+    input.addEventListener('change', async () => {
+      input.disabled = true;
+      try {
+        await setFileType(key, input.checked);
+      } catch (error) {
+        input.checked = !input.checked;
+        showFailure(error);
+      } finally {
+        input.disabled = false;
+      }
+    });
+    return el('label', { className: 'file-choice' }, input, fileLabel(key));
+  });
+  return el('div', { className: 'file-options' },
+    el('fieldset', null, el('legend', null, 'File types to track'),
+      el('div', { className: 'file-choices' }, ...choices)),
+    el('p', { className: 'settings-row-desc' },
+      !settings.trackLocalFiles ? 'Your choices take effect when local file tracking is on.'
+        : settings.excludedFileTypes.length === FILE_KEYS.length ? 'No file types selected. Local tabs will be skipped.'
+        : 'Changing file types affects future sessions only.'),
+    createSwitchRow({
+      title: 'Include local files in daily goal',
+      desc: 'Your usage totals always include recorded file time.',
+      checked: settings.includeFilesInGoal,
+      onChange: next => updateSettings({ includeFilesInGoal: next })
+    }),
+    hasFiles ? el('button', {
+      className: 'm3-btn m3-btn-outlined m3-btn-sm',
+      onClick: async () => {
+        if (!await ctx.confirmDialog({
+          title: 'Delete all local file history?',
+          message: 'Remove time and sessions for every file type across all dates. This keeps website records, settings and the files on your device. Future sessions can still be recorded.',
+          confirmLabel: 'Delete file history', danger: true
+        })) return;
+        await clearFileHistory();
+        ctx.showToast('Local file history deleted');
+        await ctx.refresh(true);
+      }
+    }, 'Delete all local file history') : null);
 }
 
 export async function renderSettingsView(root, ctx) {
@@ -258,6 +306,7 @@ export async function renderSettingsView(root, ctx) {
           await ctx.refresh(false);
         },
       }),
+      fileOptions(ctx),
       el(
         'div',
         { className: 'settings-row' },
@@ -378,11 +427,11 @@ export async function renderSettingsView(root, ctx) {
   );
 
   // --- 4. Data & Privacy ---
-  async function exportBackup() {
-    const data = await exportAllData();
-    downloadTextFile('sitepulse-backup-' + getDayKey() + '.json', JSON.stringify(data), 'application/json');
-    ctx.showToast('JSON download requested');
-  }
+  const exportBackup = () => requestBackup(ctx);
+  const { nextOn, requestedOn } = ctx.state.backupReminder;
+  const due = nextOn && nextOn <= getDayKey();
+  const lastRequest = requestedOn ? 'Last JSON export requested on ' + formatDayLabel(requestedOn) + '.' : '';
+  const nextReminder = !nextOn ? '' : due ? 'Backup due now.' : 'Next reminder on ' + formatDayLabel(nextOn) + '.';
   stack.appendChild(retentionCard(ctx, exportBackup));
 
   const restoreMode=el('select',{className:'m3-select m3-select-sm','aria-label':'Backup import mode'},
@@ -407,7 +456,7 @@ export async function renderSettingsView(root, ctx) {
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
           Object.keys(preview.limitHistory).length+' dates with limit history. '+
-          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays paused. Your local file switch stays unchanged. Export your current data first.'
+          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays off and its timer is cancelled. File preferences and backup reminders stay unchanged. Export your current data first.'
           :'Current settings and matching daily activity records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
@@ -430,6 +479,16 @@ export async function renderSettingsView(root, ctx) {
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
       el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times and past limit settings. Keep them private.'),
+      createSwitchRow({
+        title: 'Backup reminder',
+        desc: 'Remind me every 30 days on the dashboard and by browser notification when available. JSON export requests restart the timer. Backups are always manual.',
+        checked: Boolean(nextOn),
+        onChange: async next => {
+          await setReminder(next ? 'on' : 'off');
+          ctx.showToast(next ? 'Backup reminder enabled' : 'Backup reminder off');
+        }
+      }),
+      lastRequest || nextReminder ? el('p', { className: 'settings-row-desc' }, [lastRequest, nextReminder].filter(Boolean).join(' ')) : null,
       el('a', { href: '../welcome/welcome.html', target: '_blank', rel: 'noopener noreferrer',
         style: { display: 'inline-block', marginBottom: '16px', color: 'var(--md-sys-color-primary)' } },
         'Review privacy and tracking choices'),

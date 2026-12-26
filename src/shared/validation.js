@@ -27,6 +27,8 @@ export function checkSettings(input) {
   requireValue(['light', 'dark', 'system'].includes(s.themeMode) && allowedSeeds.includes(s.seedColor) && hex(s.customSeedHex) && ['site', 'total', 'off'].includes(s.badgeMode) && ['bar', 'line'].includes(s.defaultChartType), 'Invalid theme or display setting.');
   requireValue(integer(s.idleThresholdSeconds) && s.idleThresholdSeconds >= 15 && s.idleThresholdSeconds <= 3600 && integer(s.sessionGapSeconds) && s.sessionGapSeconds <= 3600 && integer(s.dailyGoalMs) && s.dailyGoalMs >= 60000 && s.dailyGoalMs <= 86400000, 'Invalid tracking preferences.');
   requireValue(Array.isArray(s.excludedDomains) && s.excludedDomains.every(validHost), 'Invalid exclusion list.');
+  requireValue(Array.isArray(s.excludedFileTypes) && s.excludedFileTypes.every(isLocalFile), 'Invalid file type.');
+  s.excludedFileTypes = [...new Set(s.excludedFileTypes)];
   s.excludedDomains = [...new Set(s.excludedDomains)];
   return s;
 }
