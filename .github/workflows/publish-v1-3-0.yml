@@ -1,0 +1,83 @@
+name: Publish SitePulse v1.3.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-v1-3-0.yml']
+permissions: {}
+concurrency: publish-sitepulse-v1-3-0
+jobs:
+  publish:
+    if: github.repository == 'Shawkik-Islam-Joha/SitePulse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 90e36937917125fd7786776d77f301a81547fa0e
+          persist-credentials: false
+      - name: Rebuild and verify the tested package
+        run: |
+          test "$(git rev-parse HEAD)" = '90e36937917125fd7786776d77f301a81547fa0e'
+          python3 tools/edge/package.py
+          echo '877a6fa1c629e6be6fcff30fa69224fc9cdf4537877c7cc0d3f374bdf9aac283  build/SitePulse-1.3.0.zip' | sha256sum --check
+      - name: Publish the verified ZIP and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/Shawkik-Islam-Joha/SitePulse/commits/main --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api repos/Shawkik-Islam-Joha/SitePulse/releases/latest --jq .tag_name)" = 'v1.2.2'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## What's new
+          
+          - **Optional local file tracking.** Turn on **Settings → Tracking & Display → Track local files** alongside website tracking. It starts off, including on upgrade.
+          - **See time by file type.** PDFs, HTML, images, videos, audio, text and other local files appear under **Local Files** in the dashboard. Recaps and exports include file types and timing.
+          - **Keep filenames private.** SitePulse saves no local filenames, paths, URLs or tab titles. It only times eligible browser tabs and requires no new permissions. Website limits do not apply to local files.
+          - **Stay in control.** Restoring a backup preserves this browser’s file tracking choice. Turning the option off keeps existing records. Open a file type in the dashboard and choose **Delete history** to remove its records.
+          
+          ## Install or update
+          
+          [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/sitepulse-website-time-/hpnkaidpkhcfnllooaiidhbmbkmbmhac) users will receive the update through Edge once approved. The store version may lag behind GitHub.
+          
+          For manual installation, download [SitePulse-1.3.0.zip](https://github.com/Shawkik-Islam-Joha/SitePulse/releases/download/v1.3.0/SitePulse-1.3.0.zip) and follow the [installation guide](https://shawkik-islam-joha.github.io/SitePulse/install.html#manual). If updating an unpacked copy, export a JSON backup first, replace the files in the same folder and select **Reload**.
+          
+          [Privacy policy](https://shawkik-islam-joha.github.io/SitePulse/privacy.html) · [Report an issue](https://github.com/Shawkik-Islam-Joha/SitePulse/issues)
+          
+          **ZIP SHA-256** `877a6fa1c629e6be6fcff30fa69224fc9cdf4537877c7cc0d3f374bdf9aac283`
+          NOTES
+          gh release create v1.3.0 build/SitePulse-1.3.0.zip --target 90e36937917125fd7786776d77f301a81547fa0e --title 'SitePulse v1.3.0' --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release download v1.3.0 --pattern 'SitePulse-1.3.0.zip' --dir "$RUNNER_TEMP/download"
+          cmp build/SitePulse-1.3.0.zip "$RUNNER_TEMP/download/SitePulse-1.3.0.zip"
+  refresh:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Refresh the existing GitHub Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sitepulse-pages.yml --repo Shawkik-Islam-Joha/SitePulse --ref main
+  verify:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Confirm public release links and changelog
+        run: |
+          for attempt in {1..15}; do
+            sleep 12
+            ok=yes
+            for page in index.html install.html changelog.html; do
+              curl -fsSL --max-time 10 "https://shawkik-islam-joha.github.io/SitePulse/$page?verify=$GITHUB_RUN_ID-$attempt" -o "$page" || { ok=no; continue; }
+              grep -q 'data-release-version>v1.3.0<' "$page" || ok=no
+              grep -q '/releases/download/v1.3.0/SitePulse-1.3.0.zip' "$page" || ok=no
+            done
+            if test "$ok" = yes && grep -q 'Optional local file tracking' changelog.html; then
+              echo "Verified all three live pages"
+              exit 0
+            fi
+          done
+          exit 1
