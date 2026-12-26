@@ -1,3 +1,4 @@
+import { FILE_KEYS } from '../shared/local-files.js';
 import { pauseControl } from '../shared/pause-control.js';
 import { createBrandMark, createIcon } from '../shared/icons.js';
 import { dismissRecap, getState, onStorageChanged, sendBgMessage } from '../shared/storage.js';
@@ -376,6 +377,7 @@ function handleRouteChange() {
   const pendingRefresh = storageDebounce !== null;
   clearTimeout(storageDebounce);
   storageDebounce = null;
+  needsRender = false;
   const { route, params } = parseHash();
   currentRoute = route;
   routeParams = params;
@@ -385,6 +387,15 @@ function handleRouteChange() {
 }
 
 let storageDebounce = null;
+let needsRender = false;
+
+// Time ticks should leave open settings controls alone. Adding the first file
+// record or deleting the last one changes which actions must be available.
+function fileHistoryChanged(keys, changes) {
+  const hasFiles = day => FILE_KEYS.some(key => day?.sites?.[key]);
+  return keys.some(key => key.startsWith('day:') &&
+    hasFiles(changes[key].oldValue) !== hasFiles(changes[key].newValue));
+}
 
 async function boot() {
   installErrorFeedback();
@@ -421,11 +432,15 @@ async function boot() {
       ['activeSession','resume','recentSessions','notifiedToday','diagnostics','snoozes'].includes(k));
     if (onlyRuntime && currentRoute!=='diagnostics' && !dateChanged &&
         keys.every(k=>['diagnostics','resume','recentSessions','notifiedToday'].includes(k))) return;
+    // A later heartbeat in the same debounce period must not swallow an edit.
+    needsRender ||= !onlyRuntime || dateChanged ||
+      (currentRoute === 'settings' && fileHistoryChanged(keys, changes));
     clearTimeout(storageDebounce);
     storageDebounce=setTimeout(()=>{
       storageDebounce = null;
       const editing=dom.modalRoot.childElementCount>0 || dom.viewContainer.querySelector('input:focus,select:focus');
-      const keepView=onlyRuntime && (editing || ['settings','categories'].includes(currentRoute));
+      const keepView=!needsRender && (editing || ['settings','categories'].includes(currentRoute));
+      needsRender = false;
       void refreshStateAndView(false,!keepView);
     },180);
   });

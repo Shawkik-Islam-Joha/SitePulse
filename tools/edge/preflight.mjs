@@ -1,7 +1,7 @@
 // Only on an isolated Linux CI desktop, using a disposable browser profile.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -211,6 +211,9 @@ try {
     await view.waitForFunction(async()=> !(await chrome.storage.local.get('settings')).settings.trackLocalFiles);
     await button(view,'Delete all local file history').click();
     await button(view.getByRole('dialog'),'Delete file history').click();
+    await view.waitForFunction(async()=>Object.entries(await chrome.storage.local.get(null))
+      .every(([key,day])=>!key.startsWith('day:') || !Object.keys(day?.sites || {}).some(host=>host.startsWith('local:'))));
+    console.log('PASS file records removed from local storage');
     await button(view,'Delete all local file history').waitFor({state:'detached'});
     const cleared = await checkPrivacy();
     assert.equal(webTime(cleared),webBefore);
@@ -235,6 +238,23 @@ try {
       return (await chrome.storage.local.get('backupReminder')).backupReminder.nextOn === addDays(getDayKey(),7);
     }),true);
     console.log('PASS opt-in backup reminder and dashboard snooze');
+    await nav('Settings');
+    const [json] = await Promise.all([
+      view.waitForEvent('download'), button(view,'Export JSON Backup').click()
+    ]);
+    assert.equal(await json.failure(),null);
+    const raw = await readFile(await json.path(),'utf8');
+    assert.doesNotMatch(raw,/privateFolder|privateName|privateTitle|privateQuery|file:\/\//i);
+    const snapshot = JSON.parse(raw);
+    assert.equal(snapshot.app,'SitePulse');
+    assert.equal(Object.hasOwn(snapshot,'backupReminder'),false);
+    assert.equal(Object.hasOwn(snapshot.settings,'excludedFileTypes'),false);
+    await view.waitForFunction(async()=>{
+      const {getDayKey,addDays}=await import('/src/shared/utils.js');
+      const {backupReminder} = await chrome.storage.local.get('backupReminder');
+      return backupReminder.requestedOn===getDayKey() && backupReminder.nextOn===addDays(getDayKey(),30);
+    });
+    console.log('PASS manual JSON export and 30-day reminder reset');
     console.log('PASS local HTML and PDF opt-in, storage privacy, dashboard and opt-out');
   } finally {
     await fixture.close();
@@ -335,6 +355,7 @@ try {
 } catch (err) {
   for(const p of context.pages()) {
     if (p.url().startsWith('edge://extensions') || p.url().startsWith('chrome-extension://')) {
+      console.log('Errors:',errors,(await p.locator('[role=alert],.snackbar').allTextContents().catch(()=>[])).slice(-4));
       console.log('Visible controls:',(await p.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,460));
     }
   }
