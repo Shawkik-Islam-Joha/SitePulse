@@ -44,12 +44,14 @@
     <nav class="popup-tabs" role="tablist" aria-label="Popup views">
       <button id="tabStats" aria-controls="popupContent" class="popup-tab active" role="tab" aria-selected="true">Usage Stats</button>
       <button id="tabLimits" tabindex="-1" aria-controls="popupContent" class="popup-tab" role="tab" aria-selected="false">Usage Limits</button>
+      <button id="tabActions" tabindex="-1" aria-controls="popupContent" class="popup-tab" role="tab" aria-selected="false">Quick Actions</button>
       <div id="tabIndicator" class="popup-tab-indicator"></div>
     </nav>
 
+    <div id="quickFeedback" class="quick-feedback hidden" role="status"></div>
     <main id="popupContent" role="tabpanel" aria-labelledby="tabStats" class="popup-content"></main>
 
-    <footer class="popup-footer">
+    <footer id="popupFooter" class="popup-footer">
       <button id="prevWeekBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Previous week" title="Back 7 days"></button>
       <button id="prevDayBtn" class="m3-icon-btn m3-icon-btn-sm" aria-label="Previous day" title="Previous day"></button>
       <div class="popup-footer-center">

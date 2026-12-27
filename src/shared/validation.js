@@ -1,3 +1,4 @@
+import { checkDashboard, defaultDashboard } from './dashboard.js';
 import { checkBlocking } from './blocking.js';
 import { isLocalFile, LOCAL_FILES } from './local-files.js';
 import { DEFAULT_SETTINGS, MATERIAL_SEED_PRESETS, DEFAULT_CATEGORIES, MAX_RECENT_SESSIONS, SCHEMA_VERSION } from './constants.js';
@@ -193,6 +194,7 @@ export function readBackup(input) {
     categories,
     domainCategories,
     limits,
+    dashboard: input.dashboard === undefined ? defaultDashboard() : checkDashboard(input.dashboard),
     blocking: input.blocking === undefined ? {rules:[], allow:[]} : checkBlocking(input.blocking, ids),
     limitHistory: input.schemaVersion >= 3 ? readHistory(input.limitHistory) : {},
     days,

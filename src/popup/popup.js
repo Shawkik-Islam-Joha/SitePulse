@@ -1,6 +1,7 @@
+import { renderActions } from './quick-actions.js';
+import { currentWebsite } from '../shared/quick-actions.js';
 import { focusTime } from '../shared/focus.js';
 import { watchFocus } from '../shared/focus-clock.js';
-import { startSession } from '../shared/storage.js';
 import { bindTrackingSwitch, pauseControl } from '../shared/pause-control.js';
 import { isLocalFile } from '../shared/local-files.js';
 import { historyView } from '../shared/limit-history.js';
@@ -10,7 +11,7 @@ import {
   toggleLimit,
   onStorageChanged,
   sendBgMessage,
-  upsertLimit,
+  startSession, quickResume, quickSite,
 } from '../shared/storage.js';
 import { applyTheme } from '../shared/theme.js';
 import {
@@ -22,12 +23,11 @@ import {
   formatDayLabel,
   formatDuration,
   formatPercent,
-  generateId,
   getDayKey,
   getFriendlyName,
   getLimitUsedMs,
   isLimitActiveOnDate,
-  normalizeUrl,
+  isDomainExcluded,
   parseDayKey,
 } from '../shared/utils.js';
 
@@ -35,9 +35,12 @@ let state = null;
 let revision = 0;
 let pageSize = 60;
 let liveDay = getDayKey();
-let activeTab = 'stats'; // 'stats' | 'limits'
+let activeTab = 'stats';
 let selectedDayKey = getDayKey();
-let currentBrowserDomain = '';
+let target;
+let targetRevision = 0;
+let actionKey;
+let feedbackTimer;
 
 const dom = {
   focusBar: document.getElementById('focusBar'),
@@ -49,6 +52,9 @@ const dom = {
   openDashboardBtn: document.getElementById('openDashboardBtn'),
   openSettingsBtn: document.getElementById('openSettingsBtn'),
   liveBanner: document.getElementById('liveBanner'),
+  footer: document.getElementById('popupFooter'),
+  feedback: document.getElementById('quickFeedback'),
+  tabActions: document.getElementById('tabActions'),
   tabStats: document.getElementById('tabStats'),
   tabLimits: document.getElementById('tabLimits'),
   tabIndicator: document.getElementById('tabIndicator'),
@@ -60,6 +66,8 @@ const dom = {
   nextDayBtn: document.getElementById('nextDayBtn'),
   todayBtn: document.getElementById('todayBtn'),
 };
+
+const tabs = {stats:dom.tabStats,limits:dom.tabLimits,actions:dom.tabActions};
 
 function setupStaticChrome() {
   dom.brandMark.appendChild(createBrandMark(28));
@@ -94,17 +102,19 @@ function setupStaticChrome() {
     openDashboard('settings');
   });
 
-  for (const control of [dom.tabStats,dom.tabLimits]) {
-    control.addEventListener('keydown',e=>{
+  dom.tabActions.prepend(createIcon('bolt',15));
+  const names = Object.keys(tabs);
+  for (const [index,name] of names.entries()) {
+    tabs[name].addEventListener('click',()=>switchTab(name));
+    tabs[name].addEventListener('keydown',e=>{
       if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
       e.preventDefault();
-      const stats=e.key==='Home' || (e.key!=='End' && control===dom.tabLimits);
-      switchTab(stats?'stats':'limits');
-      (stats?dom.tabStats:dom.tabLimits).focus();
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? names.length-1 :
+        (index + (e.key === 'ArrowRight' ? 1 : -1) + names.length) % names.length;
+      switchTab(names[to]);
+      tabs[names[to]].focus();
     });
   }
-  dom.tabStats.addEventListener('click', () => switchTab('stats'));
-  dom.tabLimits.addEventListener('click', () => switchTab('limits'));
 
   dom.prevWeekBtn.addEventListener('click', () => {
     selectedDayKey = addDays(selectedDayKey, -7);
@@ -140,16 +150,40 @@ function openDashboard(hash = 'overview') {
 
 function switchTab(tab) {
   activeTab = tab;
-  const isStats = tab === 'stats';
-  dom.tabStats.classList.toggle('active', isStats);
-  dom.tabLimits.classList.toggle('active', !isStats);
-  dom.tabStats.setAttribute('aria-selected', String(isStats));
-  dom.tabLimits.setAttribute('aria-selected', String(!isStats));
-  dom.tabStats.tabIndex=isStats?0:-1;
-  dom.tabLimits.tabIndex=isStats?-1:0;
-  dom.content.setAttribute('aria-labelledby',isStats?'tabStats':'tabLimits');
-  dom.tabIndicator.classList.toggle('limits', !isStats);
+  for (const [name,button] of Object.entries(tabs)) {
+    button.classList.toggle('active',name===tab);
+    button.setAttribute('aria-selected', String(name===tab));
+    button.tabIndex=name===tab ? 0 : -1;
+  }
+  dom.content.setAttribute('aria-labelledby',tabs[tab].id);
+  dom.content.scrollTop = 0;
+  dom.footer.classList.toggle('hidden',tab==='actions');
+  dom.feedback.classList.add('hidden');
+  dom.tabIndicator.classList.toggle('limits',tab==='limits');
+  dom.tabIndicator.classList.toggle('actions',tab==='actions');
+  actionKey = undefined;
+  target = undefined;
   renderContent();
+  void refreshTarget();
+}
+
+// Reading the current tab while paused requires opening Quick Actions.
+// Never substitute a previously tracked domain for an inaccessible tab.
+async function refreshTarget() {
+  const ticket = ++targetRevision;
+  if (activeTab !== 'actions' && !(activeTab === 'limits' && state?.settings.trackingEnabled)) return;
+  const site = await currentWebsite();
+  if (ticket !== targetRevision) return;
+  target = site;
+  renderContent();
+}
+
+async function savedAction(message) {
+  dom.feedback.textContent = message;
+  dom.feedback.classList.remove('hidden');
+  clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(()=>dom.feedback.classList.add('hidden'),3000);
+  await refresh();
 }
 
 const showPause = pauseControl(document.getElementById('pauseControl'), refresh);
@@ -165,7 +199,11 @@ function renderLiveBanner() {
     dom.liveBanner.classList.remove('hidden');
     dom.liveBanner.classList.add('paused');
     dom.liveBanner.appendChild(
-      el('div', { className: 'live-banner-left' }, el('span', { className: 'live-dot' }), 'Tracking paused')
+      el('div', { className: 'live-banner-left' }, el('span', { className: 'live-dot' }), 'Tracking paused'),
+      el('button',{type:'button',className:'quick-resume',onClick:async()=>{
+        await quickResume();
+        await refresh();
+      }},'Resume tracking')
     );
     return;
   }
@@ -363,30 +401,16 @@ function renderLimitsTab() {
   }
 
   const actionsBar = el('div', { className: 'limit-actions-bar' });
-  if (currentBrowserDomain && !limits.some((l) => l.type === 'site' && l.target === currentBrowserDomain)) {
-    actionsBar.appendChild(
-      el(
-        'button',
-        {
-          className: 'm3-btn m3-btn-primary-tonal m3-btn-sm',
-          onClick: async () => {
-            await upsertLimit({
-              id: generateId('lim'),
-              type: 'site',
-              target: currentBrowserDomain,
-              limitMs: 30 * 60_000,
-              enabled: true,
-              strict: false,
-              warnPercent: 80,
-              daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
-            });
-            await refresh();
-          },
-        },
-        createIcon('plus', 16),
-        `Add 30m limit for ${getFriendlyName(currentBrowserDomain, state.domainMeta)}`
-      )
-    );
+  const current = target;
+  if (current && state.settings.trackingEnabled && !isDomainExcluded(current.domain,state.settings.excludedDomains) &&
+      !limits.some(l=>l.type === 'site' && l.target === current.domain)) {
+    actionsBar.append(el('button',{
+      type:'button',className:'m3-btn m3-btn-primary-tonal m3-btn-sm',
+      onClick:async()=>{
+        await quickSite(current,'limit',{minutes:30});
+        await refresh();
+      }
+    },createIcon('plus',16),'Add 30m limit for ' + getFriendlyName(current.domain,state.domainMeta)));
   }
   actionsBar.appendChild(
     el(
@@ -403,6 +427,16 @@ function renderLimitsTab() {
 
 function renderContent() {
   if (!state) return;
+  if (activeTab === 'actions') {
+    // Time checkpoints must not steal keyboard focus or dismiss an open form.
+    const key = JSON.stringify([target ?? (target === undefined ? 'loading' : null),
+      state.settings.trackingEnabled, state.settings.excludedDomains, state.limits]);
+    if (key === actionKey) return;
+    actionKey = key;
+    clearEl(dom.content);
+    renderActions(dom.content,target,state,openDashboard,savedAction);
+    return;
+  }
   clearEl(dom.content);
 
   const agg = aggregateRange({
@@ -444,16 +478,6 @@ function render() {
   renderContent();
 }
 
-async function detectCurrentTabDomain() {
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const norm = normalizeUrl(tab?.url);
-    currentBrowserDomain = norm.isTrackable && !tab.incognito ? norm.domain : '';
-  } catch {
-    currentBrowserDomain = '';
-  }
-}
-
 async function refresh() {
   const current=++revision;
   const today=getDayKey();
@@ -461,12 +485,12 @@ async function refresh() {
   liveDay=today;
   const next=await getDayState([...new Set([selectedDayKey,today])]);
   if (revision!==current) return;
-  if (next.settings.trackingEnabled && !state?.settings.trackingEnabled) {
-    await detectCurrentTabDomain();
-    if (revision!==current) return;
-  }
-  if (!next.settings.trackingEnabled) currentBrowserDomain = '';
+  const trackingChanged = next.settings.trackingEnabled !== state?.settings.trackingEnabled;
   state=next;
+  if (trackingChanged && activeTab === 'limits') {
+    target = undefined;
+    void refreshTarget();
+  }
   render();
 }
 
@@ -477,6 +501,10 @@ async function boot() {
   if (!check.ok) showFailure(new Error(check.error));
   await refresh();
 
+  chrome.tabs.onActivated.addListener(()=>void refreshTarget());
+  chrome.tabs.onUpdated.addListener((id,change,tab)=>{
+    if (tab.active && (change.url || change.status === 'complete' || change.discarded)) void refreshTarget();
+  });
   onStorageChanged(changes => {
     // Do not reset the selected past revision on unrelated live checkpoints.
     if (activeTab === 'limits' && selectedDayKey !== getDayKey() &&

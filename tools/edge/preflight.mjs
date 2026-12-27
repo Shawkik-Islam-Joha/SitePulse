@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { checkLayout, checkQuickActions } from './dashboard-preflight.mjs';
 import { sampleHistory } from './samples.mjs';
 
 const [, , root, channel] = process.argv;
@@ -491,6 +492,7 @@ try {
   await button(view,'Add websites').waitFor();
   assert.equal((await saved()).blocking.rules.length,0);
   console.log('PASS popup quick start, cross-tab timer sync, overnight schedule editing and rule deletion');
+  await checkQuickActions({view,context,base,localSite,saved,edge});
   // All captures use a synthetic dataset. No browsing profile is reused.
   await view.evaluate(sampleHistory);
   await view.goto(dash+'#overview');
@@ -523,6 +525,7 @@ try {
   await dialog.waitFor();
   await shot(view,'02-site-details');
   await view.keyboard.press('Escape');
+  await checkLayout({view,context,dash,shot,saved});
   await nav('Usage Limits');
   await shot(view,'03-limits');
   await nav('Categories');

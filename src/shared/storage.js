@@ -1,3 +1,4 @@
+import { checkDashboard, defaultDashboard, sameDashboard } from './dashboard.js';
 import { readFocus } from './focus.js';
 import { checkBlocking } from './blocking.js';
 import { readPause, readReminder } from './schedule.js';
@@ -44,6 +45,7 @@ export function createDefaultState() {
     domainMeta: {},
     days: {},
     limitHistory: {},
+    dashboard: defaultDashboard(),
     focus: readFocus(),
     blocking: { rules: [], allow: [] },
     blockRevision: '',
@@ -74,6 +76,11 @@ export function normalizeState(raw) {
   if (object(raw.settings)) state.settings = checkSettings(raw.settings);
   if (raw.schemaVersion === SCHEMA_VERSION && raw.settings?.trackingEnabled === false) {
     state.paused = readPause(raw.paused);
+  }
+  // A damaged display preference must never interrupt time tracking.
+  if (raw.dashboard !== undefined) {
+    try { state.dashboard = checkDashboard(raw.dashboard); }
+    catch { state.dashboard = defaultDashboard(); }
   }
   state.focus = readFocus(raw.focus);
   state.blockRevision = typeof raw.blockRevision === 'string' ? raw.blockRevision : '';
@@ -147,6 +154,7 @@ export async function exportAllData() {
     days,
     recentSessions,
     limitHistory,
+    dashboard,
     blocking,
     blockError,
     limits
@@ -161,6 +169,7 @@ export async function exportAllData() {
     exportedAt: new Date().toISOString(),
     schemaVersion: SCHEMA_VERSION,
     settings: backupSettings,
+    ...(!sameDashboard(dashboard,defaultDashboard()) ? {dashboard} : {}),
     // Focus sessions and temporary exceptions are local to this browser.
     ...(!blockError && (blocking.rules.length || blocking.allow.length) ? { blocking } : {}),
     categories,
@@ -203,6 +212,12 @@ async function change(type, fields = {}) {
   if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
   return result;
 }
+export const quickSite = (site, action, options = {}) => change('QUICK_SITE', {
+  site, action, minutes:options.minutes, mode:options.mode, strict:options.strict
+});
+export const quickResume = () => change('QUICK_RESUME');
+export const saveDashboard = (dashboard, chart, expected) =>
+  change('SET_DASHBOARD', {dashboard,chart,expected});
 export const startSession = (minutes, block) => change('START_FOCUS', { minutes, block });
 export const stopSession = id => change('STOP_FOCUS', { id });
 export const saveBlocking = (blocking, revision) => change('SET_BLOCKING', { blocking, revision });

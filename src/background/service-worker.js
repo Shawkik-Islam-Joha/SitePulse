@@ -1,3 +1,4 @@
+import { siteEdit } from './quick-actions.js';
 import { FOCUS_ALARM, settleFocus } from '../shared/focus.js';
 import { SCHEDULE_ALARM, activeUntil } from '../shared/blocking.js';
 import { notifyFocus, syncWakes } from './focus.js';
@@ -231,7 +232,8 @@ async function sync(reason, now, msg = null) {
     touched?.add(getDayKey(startedAt));
     recordRules(state, startedAt);
   }
-  const ruleEdit = ['LIMIT', 'ENABLE_LIMIT', 'DELETE_LIMIT'].includes(msg?.type);
+  const ruleEdit = ['LIMIT', 'ENABLE_LIMIT', 'DELETE_LIMIT'].includes(msg?.type) ||
+    (msg?.type === 'QUICK_SITE' && msg.action === 'limit');
   // Categories change historical day totals, but only checkpoint dates
   // can receive new or updated rule snapshots.
   const touchedHistory = categoryEdit ? new Set(touched) : touched;
@@ -240,6 +242,7 @@ async function sync(reason, now, msg = null) {
   let result = {};
   if (msg) {
     try {
+      if (msg.type === 'QUICK_SITE') msg = await siteEdit(state,msg);
       result = msg.type === 'RETENTION_APPLY'
         ? await approveRetention(state, msg, now)
         : applyCommand(state, msg, now, touched);

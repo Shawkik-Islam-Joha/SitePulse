@@ -86,7 +86,7 @@ body {
 .popup-tabs {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3,minmax(0,1fr));
   background: var(--md-sys-color-surface-container);
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
 }
@@ -117,7 +117,7 @@ body {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: 50%;
+  width: calc(100% / 3);
   height: 3px;
   border-radius: 3px 3px 0 0;
   background: var(--md-sys-color-primary);
@@ -255,3 +255,95 @@ body {
 #focusView { border: 0; padding: 6px 0; background: none; cursor: pointer; font-family: inherit; }
 #focusAction { margin-left: auto; }
 #focusClock { font-size: 15px; font-weight: 700; }
+
+.popup-tab { display:flex; justify-content:center; align-items:center; gap: 3px; padding-inline: 3px; font-size: 12px; }
+.popup-tab-indicator.actions { transform: translateX(200%); }
+.popup-content > * { flex-shrink: 0; }
+.quick-resume {
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  padding: 3px 5px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.quick-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 12px;
+}
+.quick-heading span { flex-shrink: 0; }
+.quick-heading strong {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-sys-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  min-height: 58px;
+  padding: 11px 14px;
+  border: none;
+  border-radius: var(--shape-lg);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.quick-row:hover { background: var(--md-sys-color-surface-container-high); }
+.quick-row strong { font-weight: 600; }
+.quick-row small { display: block; font-size: 11.5px; margin-top: 3px; color: var(--md-sys-color-on-surface-variant); }
+.quick-symbol {
+  display: inline-flex;
+  padding: 8px;
+  border-radius: 12px;
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+}
+.quick-row:last-child { margin-top: 6px; }
+.quick-row:last-child .quick-symbol, .quick-feedback {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.quick-empty { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 25px 22px; font-size: 14px; }
+.quick-feedback { padding: 8px 14px; font-weight: 600; font-size: 12px; }
+.quick-dialog {
+  margin: auto;
+  width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--shape-xl);
+  padding: 20px 18px;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface-container-high);
+}
+.quick-dialog::backdrop { background: rgb(0 0 0 / 52%); }
+.quick-dialog h2 { margin: 0; font-size: 18px; }
+.quick-domain { display: block; margin-block: 5px 18px; font-size: 14px; overflow-wrap: anywhere; color: var(--md-sys-color-primary); }
+.quick-details { display: grid; gap: 12px; font-size: 13px; }
+.quick-details p, .quick-empty p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--md-sys-color-on-surface-variant); }
+.quick-field, .quick-strict, .quick-buttons { display: flex; gap: 6px; align-items: center; }
+.quick-field { justify-content: space-between; font-weight: 600; }
+.quick-field input { width: 104px; }
+.quick-strict input { accent-color: var(--md-sys-color-primary); }
+.quick-buttons { margin-top: 20px; flex-wrap: wrap; justify-content: flex-end; }
+.quick-buttons button { padding-inline: 10px; font-size: 12px; }
+.quick-buttons button:first-child { margin-right: auto; }
+.quick-error { margin-top: 12px; font-size: 13px; line-height: 1.4; color: var(--md-sys-color-error); }
+.quick-row:focus-visible, .quick-resume:focus-visible, .popup-tab:focus-visible, #focusView:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -3px;
+}

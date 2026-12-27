@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "SitePulse - Website Time Tracker",
   "short_name": "SitePulse",
-  "version": "1.4.0.3",
-  "version_name": "1.5.0-dev.3",
+  "version": "1.4.0.5",
+  "version_name": "1.5.0-dev.5",
   "description": "Track time spent on websites, set daily limits and see browsing trends. Your history stays in your browser.",
   "permissions": [
     "tabs",

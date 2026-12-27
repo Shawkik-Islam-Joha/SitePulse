@@ -1,3 +1,4 @@
+import { editLayout, placeWidgets } from './layout.js';
 import { goalUsage } from '../../shared/insights.js';
 import { backupBanner, filePanel, insightPanel } from './highlights.js';
 import { isLocalFile, LOCAL_FILES } from '../../shared/local-files.js';
@@ -32,7 +33,9 @@ const ui = {
   customEnd: getDayKey(),
   filterCategory: 'all',
   metric: 'time', // 'time' | 'sessions'
-  chartType: null, // synced from settings.defaultChartType on first load
+  chartType: null,
+  defaultChart:null,
+  defaultRange:null,
   searchQuery: '',
   sortBy: 'time', // 'time' | 'sessions' | 'name'
 };
@@ -343,14 +346,30 @@ export async function renderOverviewView(root, ctx) {
     filters.push(LOCAL_FILES);
   }
   if (ui.filterCategory !== 'all' && !filters.some(c => c.id === ui.filterCategory)) ui.filterCategory = 'all';
-  if (!ui.chartType) {
-    ui.chartType = ctx.state.settings.defaultChartType || 'line';
+  const layout = ctx.state.dashboard;
+  const visible = id => !layout.hidden.includes(id);
+  const {defaultChartType} = ctx.state.settings;
+  if (ui.defaultRange !== layout.range) {
+    ui.defaultRange = ui.preset = layout.range;
+    ui.anchorKey = getDayKey();
+    ui.pageSize = 60;
   }
+  if (ui.defaultChart !== defaultChartType) ui.defaultChart = ui.chartType = defaultChartType;
+  // A hidden search field must never keep filtering the other widgets.
+  if (!visible('sites')) ui.searchQuery = '';
+  const customize = () => editLayout(ctx,(next, chartType) => {
+    ui.chartType = ui.defaultChart = chartType;
+    ui.defaultRange = ui.preset = next.range;
+    ui.anchorKey = getDayKey();
+    ui.pageSize = 60;
+  });
   if (ctx.params?.has('day')) {
     const d = ctx.params.get('day');
     if (validDay(d) && d>='1970-01-01' && d<=getDayKey()) {
       ui.preset = 'day';
       ui.anchorKey = d;
+      ui.searchQuery = '';
+      ui.filterCategory = 'all';
     }
   }
 
@@ -502,7 +521,9 @@ export async function renderOverviewView(root, ctx) {
   const header = el(
     'header',
     { className: 'page-header' },
-    el('div', { className: 'page-title-group' }, el('h1', { className: 'page-title' }, 'Dashboard')),
+    el('div', { className: 'toolbar-controls' }, el('h1', { className: 'page-title' }, 'Dashboard'),
+      el('button',{type:'button',className:'m3-btn m3-btn-sm m3-btn-text layout-button',
+        'aria-label':'Customize dashboard',onClick:customize},createIcon('tune',17),'Customize')),
     el(
       'div',
       { className: 'toolbar-controls' },
@@ -540,7 +561,7 @@ export async function renderOverviewView(root, ctx) {
         : el('button', { className: 'm3-chip active', onClick: () => openCustomRangeModal(ctx) }, createIcon('calendar', 15), range.label),
       presetSelect,
       catFilterSelect,
-      metricSelect,
+      visible('chart') ? metricSelect : null,
       menuWrap
     )
   );
@@ -612,13 +633,7 @@ export async function renderOverviewView(root, ctx) {
   const goalPct = Math.round(goalTotal / Math.max(range.dayKeys.length, 1) / goalMs * 100);
   const goalScope = settings.includeFilesInGoal ? 'Goal' : 'Web goal';
 
-  const kpiColumn = el(
-    'section',
-    { className: 'kpi-column' },
-    el('h3', { className: 'section-label' }, 'Total Usage Stats'),
-    el(
-      'div',
-      { className: 'kpi-grid' },
+  const metrics = [
       el(
         'div',
         { className: 'kpi-card' },
@@ -687,142 +702,141 @@ export async function renderOverviewView(root, ctx) {
               ]
         )
       )
-    )
-  );
+  ];
 
-  // --- Bottom Left: Your Usage site list (Screenshot 3 left) ---
-  const searchInput = el('input', {
-    type: 'search',
-    className: 'm3-input m3-input-sm',
-    'aria-label': unfilteredAgg.hasLocalFiles ? 'Search websites and file types' : 'Search websites',
-    placeholder: unfilteredAgg.hasLocalFiles ? 'Search activity…' : 'Search websites…',
-    value: ui.searchQuery,
-  });
-  let searchTimer = null;
-  searchInput.addEventListener('input', () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      if (!searchInput.isConnected) return;
-      ui.pageSize=60;
-      ui.searchQuery = searchInput.value;
-      void renderView(true);
-    }, 150);
-  });
+  // Skip avatar lookups and list construction when the list is hidden.
+  function buildUsageList() {
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'm3-input m3-input-sm',
+      'aria-label': unfilteredAgg.hasLocalFiles ? 'Search websites and file types' : 'Search websites',
+      placeholder: unfilteredAgg.hasLocalFiles ? 'Search activity…' : 'Search websites…',
+      value: ui.searchQuery,
+    });
+    let searchTimer = null;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (!searchInput.isConnected) return;
+        ui.pageSize=60;
+        ui.searchQuery = searchInput.value;
+        void renderView(true);
+      }, 150);
+    });
 
-  const sortSelect = el(
-    'select',
-    { className: 'm3-select m3-select-sm', 'aria-label': unfilteredAgg.hasLocalFiles ? 'Sort activity' : 'Sort websites' },
-    el('option', { value: 'time', selected: ui.sortBy === 'time' }, 'Sort: Time'),
-    el('option', { value: 'sessions', selected: ui.sortBy === 'sessions' }, 'Sort: Sessions'),
-    el('option', { value: 'name', selected: ui.sortBy === 'name' }, 'Sort: Name')
-  );
-  sortSelect.addEventListener('change', () => {
-    ui.sortBy = sortSelect.value;
-    void renderView();
-  });
-
-  const sortedSites = [...agg.siteList].sort((a, b) => {
-    if (ui.sortBy === 'sessions') return b.sessions - a.sessions || b.ms - a.ms;
-    if (ui.sortBy === 'name') return a.name.localeCompare(b.name);
-    return b.ms - a.ms;
-  });
-
-  const siteListEl = el('div', { className: 'site-list-scroll' });
-  if (sortedSites.length === 0) {
-    siteListEl.appendChild(
-      el(
-        'div',
-        { className: 'empty-state' },
-        el('div', { className: 'empty-state-icon' }, createIcon('globe', 26)),
-        el('h3', { className: 'empty-state-title' }, ctx.state.settings.trackLocalFiles ? 'No activity recorded yet' : 'No websites recorded yet'),
-        el(
-          'p',
-          { className: 'empty-state-desc' },
-          ui.filterCategory !== 'all' || ui.searchQuery
-            ? 'Try clearing your search or category filter.'
-            : ctx.state.settings.trackingEnabled
-              ? ctx.state.settings.trackLocalFiles ? 'Visit a website or open a local file in this browser.' : 'Visit a website to start recording time.'
-              : 'Turn on the SitePulse switch to save website names, visits and time in this browser.'
-        )
-      )
+    const sortSelect = el(
+      'select',
+      { className: 'm3-select m3-select-sm', 'aria-label': unfilteredAgg.hasLocalFiles ? 'Sort activity' : 'Sort websites' },
+      el('option', { value: 'time', selected: ui.sortBy === 'time' }, 'Sort: Time'),
+      el('option', { value: 'sessions', selected: ui.sortBy === 'sessions' }, 'Sort: Sessions'),
+      el('option', { value: 'name', selected: ui.sortBy === 'name' }, 'Sort: Name')
     );
-  } else {
-    for (const site of sortedSites.slice(0,ui.pageSize)) {
+    sortSelect.addEventListener('change', () => {
+      ui.sortBy = sortSelect.value;
+      void renderView();
+    });
+
+    const sortedSites = [...agg.siteList].sort((a, b) => {
+      if (ui.sortBy === 'sessions') return b.sessions - a.sessions || b.ms - a.ms;
+      if (ui.sortBy === 'name') return a.name.localeCompare(b.name);
+      return b.ms - a.ms;
+    });
+
+    const siteListEl = el('div', { className: 'site-list-scroll' });
+    if (sortedSites.length === 0) {
       siteListEl.appendChild(
         el(
           'div',
-          {
-            className:'site-row',role:'button',tabindex:0,onKeydown:actionKeys,
-            onClick: () => openSiteDetailModal(ctx, site, range),
-          },
-          createSiteAvatar(site.domain, site.iconUrl, site.name, 40),
+          { className: 'empty-state' },
+          el('div', { className: 'empty-state-icon' }, createIcon('globe', 26)),
+          el('h3', { className: 'empty-state-title' }, ctx.state.settings.trackLocalFiles ? 'No activity recorded yet' : 'No websites recorded yet'),
           el(
-            'div',
-            { className: 'site-row-body' },
-            el(
-              'div',
-              { className: 'site-row-top' },
-              el('span', { className: 'site-row-name' }, site.name),
-              el('span', { className: 'site-row-duration' }, formatDuration(site.ms, 'compact'))
-            ),
-            el(
-              'div',
-              { className: 'progress-track' },
-              el('div', {
-                className: 'progress-fill',
-                style: { width: `${Math.max(site.ms > 0 ? 2.5 : 0, Math.min(100, site.share))}%` },
-              })
-            ),
-            el(
-              'div',
-              { className: 'site-row-meta' },
-              el(
-                'span',
-                { className: 'site-row-meta-left' },
-                `${site.sessions} session${site.sessions === 1 ? '' : 's'}`,
-                '•',
-                el('span', { className: 'cat-dot', style: { backgroundColor: site.category?.color || '#938F99' } }),
-                site.category?.name || 'Uncategorized'
-              ),
-              el('span', { className: 'tabular' }, formatPercent(site.share, 0))
-            )
+            'p',
+            { className: 'empty-state-desc' },
+            ui.filterCategory !== 'all' || ui.searchQuery
+              ? 'Try clearing your search or category filter.'
+              : ctx.state.settings.trackingEnabled
+                ? ctx.state.settings.trackLocalFiles ? 'Visit a website or open a local file in this browser.' : 'Visit a website to start recording time.'
+                : 'Turn on the SitePulse switch to save website names, visits and time in this browser.'
           )
         )
       );
+    } else {
+      for (const site of sortedSites.slice(0,ui.pageSize)) {
+        siteListEl.appendChild(
+          el(
+            'div',
+            {
+              className:'site-row',role:'button',tabindex:0,onKeydown:actionKeys,
+              onClick: () => openSiteDetailModal(ctx, site, range),
+            },
+            createSiteAvatar(site.domain, site.iconUrl, site.name, 40),
+            el(
+              'div',
+              { className: 'site-row-body' },
+              el(
+                'div',
+                { className: 'site-row-top' },
+                el('span', { className: 'site-row-name' }, site.name),
+                el('span', { className: 'site-row-duration' }, formatDuration(site.ms, 'compact'))
+              ),
+              el(
+                'div',
+                { className: 'progress-track' },
+                el('div', {
+                  className: 'progress-fill',
+                  style: { width: `${Math.max(site.ms > 0 ? 2.5 : 0, Math.min(100, site.share))}%` },
+                })
+              ),
+              el(
+                'div',
+                { className: 'site-row-meta' },
+                el(
+                  'span',
+                  { className: 'site-row-meta-left' },
+                  `${site.sessions} session${site.sessions === 1 ? '' : 's'}`,
+                  '•',
+                  el('span', { className: 'cat-dot', style: { backgroundColor: site.category?.color || '#938F99' } }),
+                  site.category?.name || 'Uncategorized'
+                ),
+                el('span', { className: 'tabular' }, formatPercent(site.share, 0))
+              )
+            )
+          )
+        );
+      }
     }
+
+    if (sortedSites.length>ui.pageSize) siteListEl.appendChild(el('button',{
+      className:'m3-btn m3-btn-tonal',onClick:()=>{ui.pageSize+=60;void renderView()}
+    },agg.hasLocalFiles ? 'Show more' : 'Show more sites'));
+    return el(
+      'section',
+      { className: 'm3-card usage-list-card' },
+      el(
+        'div',
+        { className: 'card-head' },
+        el('h3', { className: 'card-title' }, 'Your Usage'),
+        el('span', { className: 'badge-pill badge-neutral tabular' }, agg.activityCount)
+      ),
+      el(
+        'div',
+        { className: 'usage-list-controls' },
+        el('div', { className: 'search-box' }, createIcon('search', 17), searchInput),
+        sortSelect
+      ),
+      siteListEl
+    );
+
   }
 
-  if (sortedSites.length>ui.pageSize) siteListEl.appendChild(el('button',{
-    className:'m3-btn m3-btn-tonal',onClick:()=>{ui.pageSize+=60;void renderView()}
-  },agg.hasLocalFiles ? 'Show more' : 'Show more sites'));
-  const usageListCard = el(
-    'section',
-    { className: 'm3-card usage-list-card' },
-    el(
-      'div',
-      { className: 'card-head' },
-      el('h3', { className: 'card-title' }, 'Your Usage'),
-      el('span', { className: 'badge-pill badge-neutral tabular' }, agg.activityCount)
-    ),
-    el(
-      'div',
-      { className: 'usage-list-controls' },
-      el('div', { className: 'search-box' }, createIcon('search', 17), searchInput),
-      sortSelect
-    ),
-    siteListEl
-  );
-
-  // --- Bottom Right: Website Usage + Category Usage Pie Charts (Screenshot 3 right) ---
+  // Website and category charts are independently configurable.
   const sitePieCanvas = el('canvas');
   const sitePieLegend = el('div', { className: 'pie-legend' });
   const catPieCanvas = el('canvas');
   const catPieLegend = el('div', { className: 'pie-legend' });
 
-  const chartsStack = el(
-    'section',
-    { className: 'charts-stack' },
-    el('h3', { className: 'section-label', style: { marginBottom: '-6px' } }, 'Charts'),
+  const pies = [
     el(
       'div',
       { className: 'm3-card pie-card' },
@@ -845,27 +859,29 @@ export async function renderOverviewView(root, ctx) {
         el('div', { className: 'pie-canvas-wrap' }, catPieCanvas)
       )
     )
-  );
+  ];
 
   root.appendChild(header);
   const reminder = backupBanner(ctx);
   if (reminder) root.appendChild(reminder);
-  root.appendChild(el('div', { className: 'overview-top-grid' }, chartCard, kpiColumn));
-  if (!ui.searchQuery && ui.filterCategory === 'all' && range.endKey === todayKey &&
+  const widgets = {
+    chart:chartCard, time:metrics[0], sessions:metrics[1], average:metrics[2], goal:metrics[3],
+    sites:visible('sites') ? buildUsageList() : null, siteShare:pies[0], categories:pies[1]
+  };
+  if (visible('insights') && !ui.searchQuery && ui.filterCategory === 'all' && range.endKey === todayKey &&
       (ui.preset === 'day' || ui.preset === '7d')) {
-    root.appendChild(insightPanel(ctx.state));
+    widgets.insights = insightPanel(ctx.state);
   }
-  if (!ui.searchQuery && (ui.filterCategory === 'all' || ui.filterCategory === LOCAL_FILES.id)) {
-    const files = filePanel(unfilteredAgg, range, row => openSiteDetailModal(ctx, row, range));
-    if (files) root.appendChild(files);
+  if (visible('files') && !ui.searchQuery && (ui.filterCategory === 'all' || ui.filterCategory === LOCAL_FILES.id)) {
+    widgets.files = filePanel(unfilteredAgg, range, row => openSiteDetailModal(ctx, row, range));
   }
-  root.appendChild(el('div', { className: 'overview-bottom-grid' }, usageListCard, chartsStack));
+  placeWidgets(root,layout,widgets,customize);
 
   // Helper to re-render cleanly when local filters change (preserving search focus)
   const renderView = async (restoreSearch = false) => {
     if (!header.isConnected) return;
     disposeCharts(root);
-    const caret = restoreSearch ? searchInput.selectionStart : null;
+    const caret = restoreSearch ? root.querySelector('input[type="search"]')?.selectionStart : null;
     clearEl(root);
     await renderOverviewView(root, ctx);
     if (restoreSearch) {
@@ -881,7 +897,17 @@ export async function renderOverviewView(root, ctx) {
 
   // Draw canvases after DOM layout
   requestAnimationFrame(() => {
-    if (!usageCanvas.isConnected) return;
+    if (!header.isConnected) return;
+    if (usageCanvas.isConnected) drawUsage();
+    if (sitePieCanvas.isConnected) drawSites();
+    if (catPieCanvas.isConnected) drawCategories();
+    if (pendingSiteDomain) {
+      const targetSite = agg.siteList.find(s => s.domain === pendingSiteDomain);
+      if (targetSite) openSiteDetailModal(ctx, targetSite, range);
+    }
+  });
+
+  function drawUsage() {
     let labels = [];
     let fullLabels = [];
     let values = [];
@@ -917,6 +943,9 @@ export async function renderOverviewView(root, ctx) {
       scheme: ctx.scheme,
     });
 
+  }
+
+  function drawSites() {
     const palette =
       ctx.scheme.mode === 'light' ? CHART_SERIES_COLORS_LIGHT : CHART_SERIES_COLORS_DARK;
     const topSites = agg.siteList.slice(0, 5);
@@ -945,6 +974,9 @@ export async function renderOverviewView(root, ctx) {
       },
     });
 
+  }
+
+  function drawCategories() {
     const catSlices = unfilteredAgg.categoryList.map((c) => ({
       label: c.name,
       value: c.ms,
@@ -961,10 +993,5 @@ export async function renderOverviewView(root, ctx) {
         void renderView();
       },
     });
-
-    if (pendingSiteDomain) {
-      const targetSite = agg.siteList.find((s) => s.domain === pendingSiteDomain);
-      if (targetSite) openSiteDetailModal(ctx, targetSite, range);
-    }
-  });
+  }
 }

@@ -460,8 +460,8 @@ export async function renderSettingsView(root, ctx) {
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
           Object.keys(preview.limitHistory).length+' dates with limit history. '+
-          (replace?'This replaces all website blocks with '+preview.blocking.rules.length+' rules and '+preview.blocking.allow.length+' exceptions. It clears focus sessions and replaces history, limits, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays off and its timer is cancelled. File preferences and backup reminders stay unchanged. Export your current data first.'
-          :'Current settings and matching daily activity records win. Website blocks and focus sessions stay unchanged. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
+          (replace?'This replaces all website blocks with '+preview.blocking.rules.length+' rules and '+preview.blocking.allow.length+' exceptions. It clears focus sessions and replaces history, limits, exclusions, dashboard layout and preferences. Automatic deletion will turn off. Paused tracking stays off and its timer is cancelled. File preferences and backup reminders stay unchanged. Export your current data first.'
+          :'Current settings and matching daily activity records win. Website blocks, dashboard layout and focus sessions stay unchanged. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
       });
@@ -482,7 +482,7 @@ export async function renderSettingsView(root, ctx) {
       'section',
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
-      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times, limit settings, blocking rules and exceptions. Focus timers and stats stay out of backups. Keep them private.'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times, limit settings, dashboard layout, blocking rules and exceptions. Focus timers and stats stay out of backups. Keep them private.'),
       createSwitchRow({
         title: 'Backup reminder',
         desc: 'Remind me every 30 days on the dashboard and by browser notification when available. JSON export requests restart the timer. Backups are always manual.',

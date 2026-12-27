@@ -72,7 +72,7 @@ export function checkBlocking(input, categoryIds) {
 
 // Match complete DNS labels, including subdomains. Large JSON lists are
 // indexed once per policy and never scanned for each tab update.
-function matches(host, list) {
+export function matchesHostList(host, list) {
   if (!list.length) return false;
   if (!indexes.has(list)) indexes.set(list, new Set(list));
   const names = indexes.get(list);
@@ -121,7 +121,7 @@ export function activeUntil(rule, active, now) {
 
 export function websiteMatch(state, host, now) {
   const {rules, allow} = state.blocking;
-  if (!rules.length || matches(host, allow)) return null;
+  if (!rules.length || matchesHostList(host, allow)) return null;
   let category, selected, focusId;
   const ids = [];
   let until = 0;
@@ -131,7 +131,7 @@ export function websiteMatch(state, host, now) {
     if (rule.category) {
       category ??= resolveCategoryId(host, state.domainCategories, new Set(state.categories.map(c=>c.id)));
       if (category !== rule.category) continue;
-    } else if (!matches(host, rule.domains)) continue;
+    } else if (!matchesHostList(host, rule.domains)) continue;
     ids.push(rule.id);
     if (rule.mode === 'focus') focusId = state.focus.active.id;
     if (!selected || (rule.strict && !selected.strict) ||

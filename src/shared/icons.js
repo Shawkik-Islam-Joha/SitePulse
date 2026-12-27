@@ -6,6 +6,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Clean, Material-Symbols-inspired 24x24 vector paths
 const ICON_PATHS = {
+  grip: ['M7 4h3v3H7zm7 0h3v3h-3zM7 10.5h3v3H7zm7 0h3v3h-3zM7 17h3v3H7zm7 0h3v3h-3z'],
+  tune: ['M3 6h4v2H3zm9 0h9v2h-9zM8 4h3v6H8zM3 16h9v2H3zm14 0h4v2h-4zm-4-2h3v6h-3z'],
   folder: ['M3 5h7l2 2h9v12H3z'],
   dashboard: [
     'M4 13h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1z',

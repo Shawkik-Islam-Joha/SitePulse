@@ -524,3 +524,142 @@ test('One alarm ends website breaks in order even when the active tab never chan
   assert.equal(p.alarms.has(alarm),false);
   assert.equal(Object.keys(p.session).filter(k=>k.startsWith('web-break:')).length,0);
 });
+
+const draft = () => ({...createDefaultState().dashboard,range:'7d',density:'compact',hidden:['files'],
+  order:createDefaultState().dashboard.order.reverse()});
+const saveLayout = (dashboard,chart,original=createDefaultState()) => ({
+  type:'SET_DASHBOARD',dashboard,chart,
+  expected:{dashboard:original.dashboard,chart:original.settings.defaultChartType}
+});
+const here = {domain:host,tabId:1,windowId:1};
+const shortcut = (action,fields={}) => ({type:'QUICK_SITE',site:here,action,...fields});
+
+test('Concurrent layout edits preserve the winning order, chart and unrelated settings', async t => {
+  const p = await profile(t);
+  await p.send({type:'SETTINGS',patch:{themeMode:'light'}});
+  const [first,other] = await Promise.all([
+    p.send(saveLayout(draft(),'bar')),p.send(saveLayout({...draft(),range:'year'},'line'))
+  ]);
+  assert.ok(first.ok);
+  assert.match(other.error,/changed/);
+  assert.deepEqual(p.local.dashboard,draft());
+  assert.equal(p.local.settings.defaultChartType,'bar');
+  assert.equal(p.local.settings.themeMode,'light');
+  const old = await getState();
+  await p.send({type:'SETTINGS',patch:{defaultChartType:'line'}});
+  assert.equal((await p.send(saveLayout(createDefaultState().dashboard,'bar',old))).ok,false);
+  await p.wake();
+  await p.flush();
+  assert.deepEqual(p.local.dashboard,draft());
+  assert.equal(p.local.settings.defaultChartType,'line');
+});
+
+test('Custom layouts round-trip with backups and merge, clear and reset follow existing preferences', async t => {
+  const p = await profile(t);
+  const original = await exportAllData();
+  assert.ok(!Object.hasOwn(original,'dashboard'));
+  assert.ok((await p.send(saveLayout(draft(),'bar'))).ok);
+  const backup = await exportAllData();
+  assert.deepEqual(readBackup(backup).dashboard,draft());
+  await p.send({type:'CLEAR_HISTORY'});
+  assert.deepEqual(p.local.dashboard,draft());
+  await p.send({type:'RESET_ALL'});
+  assert.deepEqual(p.local.dashboard,createDefaultState().dashboard);
+  await importAllData(backup,'merge');
+  assert.deepEqual(p.local.dashboard,createDefaultState().dashboard);
+  assert.equal(p.local.settings.defaultChartType,'line');
+  await importAllData(backup,'replace');
+  assert.deepEqual(p.local.dashboard,draft());
+  assert.equal(p.local.settings.defaultChartType,'bar');
+  await assert.rejects(importAllData({...backup,dashboard:{...draft(),order:[]}},'replace'),/layout/i);
+  assert.deepEqual(p.local.dashboard,draft());
+  await importAllData(original,'replace');
+  assert.deepEqual(p.local.dashboard,createDefaultState().dashboard);
+});
+
+test('Invalid layouts or storage pressure cannot partially save display preferences', async t => {
+  const p = await profile(t);
+  const before = structuredClone(p.local);
+  assert.equal((await p.send(saveLayout({...draft(),range:'yesterday'},'bar'))).ok,false);
+  assert.equal((await p.send(saveLayout(draft(),'other'))).ok,false);
+  chrome.storage.local.set = async()=>{throw Error('QUOTA_BYTES exceeded');};
+  assert.equal((await p.send(saveLayout(draft(),'bar'))).ok,false);
+  assert.deepEqual(p.local,before);
+});
+
+test('Quick actions reject a changed host, tab, private page, pending load or unfocused window', async t => {
+  const p = await profile(t);
+  const before = structuredClone(p.local);
+  const good = structuredClone(p.tab);
+  for (const patch of [{id:4},{windowId:2},{url:'https://elsewhere.test/'},{incognito:true},
+    {url:'file:///example/f.pdf'},{pendingUrl:'https://new.test/'},{discarded:true}]) {
+    Object.assign(p.tab,good,{pendingUrl:'',incognito:false,discarded:false},patch);
+    for (const action of ['limit','block','exclude']) {
+      assert.match((await p.send(shortcut(action,{mode:'always',strict:false,minutes:5}))).error,/changed/);
+    }
+  }
+  Object.assign(p.tab,good,{discarded:false});
+  chrome.windows.getLastFocused = async()=>({id:1,focused:false});
+  assert.equal((await p.send(shortcut('exclude'))).ok,false);
+  assert.deepEqual(p.local,before);
+});
+
+test('Quick limits validate whole minutes, reject duplicates and never resume tracking', async t => {
+  const p = await profile(t);
+  p.tab.url='https://user:pass@sample.test/a/path?q=secret';
+  for (const minutes of [null,0,1.25,1440,'30']) {
+    assert.equal((await p.send(shortcut('limit',{minutes}))).ok,false);
+  }
+  const result = await Promise.all([p.send(shortcut('limit',{minutes:21})),p.send(shortcut('limit',{minutes:90}))]);
+  assert.deepEqual(result.map(r=>r.ok),[true,false]);
+  assert.equal(p.local.limits.length,1);
+  assert.equal(p.local.limits[0].limitMs,21*60000);
+  assert.equal(p.local.limits[0].target,host);
+  assert.equal(p.local.settings.trackingEnabled,false);
+  assert.equal(p.local.activeSession,null);
+  assert.doesNotMatch(JSON.stringify([p.local,p.session]),/secret|user:pass|\/a\/path/);
+});
+
+test('Quick exclusions respect parent rules, preserve old history and keep blocking independent', async t => {
+  const data = createDefaultState();
+  data[dayKey(yesterday)] = day();
+  const p = await profile(t,data);
+  assert.ok((await p.send(shortcut('exclude'))).ok);
+  assert.equal((await p.send(shortcut('limit',{minutes:10}))).ok,false);
+  assert.ok((await p.send(shortcut('include'))).ok);
+  await p.send({type:'EXCLUSION',domain:host,enabled:true});
+  p.tab.url='https://child.sample.test/';
+  assert.equal((await p.send(shortcut('include',{site:{...here,domain:'child.sample.test'}}))).ok,false);
+  assert.deepEqual(p.local.settings.excludedDomains,[host]);
+  p.tab.url='https://sample.test/';
+  assert.ok((await p.send(shortcut('block',{mode:'always',strict:false}))).ok);
+  assert.match(p.tab.url,interstitial);
+  assert.deepEqual(p.local[dayKey(yesterday)],data[dayKey(yesterday)]);
+});
+
+test('Quick blocks append to the latest list, honor exceptions and apply strict focus rules only while focusing', async t => {
+  const p = await profile(t);
+  const other = {...rule,domains:['other.test']};
+  await p.send(policy([other],'',[host]));
+  const block = shortcut('block',{mode:'focus',strict:true});
+  assert.match((await p.send(block)).error,/allowlist/);
+  await p.send(policy([other],p.local.blockRevision));
+  assert.equal((await p.send(shortcut('block',{mode:'schedule',strict:false}))).ok,false);
+  assert.ok((await p.send(block)).ok);
+  assert.equal((await p.send(block)).ok,false);
+  assert.deepEqual(p.local.blocking.rules[0],other);
+  assert.equal(p.local.blocking.rules.length,2);
+  assert.equal(p.tab.url,'https://sample.test/');
+  await p.send(start());
+  assert.match(p.tab.url,interstitial);
+  assert.ok((await p.block()).strict);
+});
+
+test('Quick resume cannot override a newer timed pause', async t => {
+  const p = await profile(t);
+  assert.ok((await p.send({type:'QUICK_RESUME'})).ok);
+  await p.send({type:'PAUSE_TRACKING',option:'5'});
+  assert.equal((await p.send({type:'QUICK_RESUME'})).ok,false);
+  assert.equal(p.local.settings.trackingEnabled,false);
+  assert.equal(p.local.paused.until,noon+300000);
+});

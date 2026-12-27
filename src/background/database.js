@@ -1,3 +1,4 @@
+import { checkDashboard, sameDashboard } from '../shared/dashboard.js';
 import { startFocus } from '../shared/focus.js';
 import { checkBlocking } from '../shared/blocking.js';
 import { FILE_KEYS, isLocalFile } from '../shared/local-files.js';
@@ -10,8 +11,8 @@ import { claimSchedule, checkSettings, checkCategory, checkLimit, readBackup, va
 import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
 import { idsOf, rebuild, reclassify } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
-const config = ['focus', 'paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
-export const writes = new Set(['START_FOCUS', 'STOP_FOCUS', 'SET_BLOCKING', 'PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
+const config = ['dashboard', 'focus', 'paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
+export const writes = new Set(['QUICK_SITE', 'QUICK_RESUME', 'SET_DASHBOARD', 'START_FOCUS', 'STOP_FOCUS', 'SET_BLOCKING', 'PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
   'DISMISS_RECAP', 'RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
 export const fullRead = new Set(['CLEAR_FILES', 'RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
 
@@ -253,6 +254,15 @@ function checkOriginal(current, expected, validate, preserveToggle = false) {
 export function applyCommand(s, m, now = Date.now(), changedDays = null) {
   const ids = idsOf(s);
   switch (m.type) {
+    case 'SET_DASHBOARD': {
+      // The layout and the existing Settings chart preference are one edit.
+      // Do not overwrite another dashboard's changes or unrelated settings.
+      if (s.settings.defaultChartType !== m.expected?.chart ||
+          !sameDashboard(s.dashboard,checkDashboard(m.expected.dashboard))) stale();
+      s.dashboard = checkDashboard(m.dashboard);
+      s.settings = checkSettings({...s.settings,defaultChartType:m.chart});
+      break;
+    }
     case 'START_FOCUS':
       startFocus(s.focus, m.minutes, m.block, now);
       break;
@@ -274,6 +284,10 @@ export function applyCommand(s, m, now = Date.now(), changedDays = null) {
       s.resume = {};
       break;
     }
+    case 'QUICK_RESUME':
+      if (s.settings.trackingEnabled || s.paused) stale();
+      s.settings.trackingEnabled = true;
+      break;
     case 'END_PAUSE':
       // An old popup must never resume an indefinite pause from another tab.
       if (!s.paused || s.paused.until !== m.until || typeof m.resume !== 'boolean') stale();
