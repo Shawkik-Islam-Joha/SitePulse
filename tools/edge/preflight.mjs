@@ -439,6 +439,40 @@ try {
   assert.equal(quick.until-quick.start,25*60000);
   await compact.close();
   await endSession();
+  assert.equal((await saved()).focus.today,null);
+
+  // Complete a real timer, including the end of the rule. No clock mocking
+  // or synthetic writes to the service worker's storage in this scenario.
+  await minutes.fill('1');
+  await button(view,'Start focus').click();
+  await button(view,'End session').waitFor();
+  const last = (await saved()).focus.active;
+  assert.equal(last.until-last.start,60000);
+  const expiryTab = await context.newPage();
+  await expiryTab.bringToFront();
+  await expiryTab.goto(localSite+'focus-finish',{waitUntil:'commit'});
+  await expiryTab.waitForURL(base+'/src/blocked/blocked.html#*');
+  await expiryTab.getByRole('heading',{name:'Focus Mode is active'}).waitFor();
+  const returnHome = button(expiryTab,'Open site homepage');
+  await returnHome.waitFor({timeout:85000});
+  assert.ok(Date.now() >= last.until);
+  await returnHome.click();
+  await expiryTab.waitForURL(localSite);
+  await flush();
+  assert.equal(expiryTab.url(),localSite);
+  await expiryTab.close();
+  await view.bringToFront();
+  await button(view,'Start focus').waitFor();
+  await view.reload();
+  await button(view,'Start focus').waitFor();
+  assert.deepEqual(await view.locator('.focus-stats strong').allTextContents(),['1','1']);
+  const finished = await saved();
+  assert.equal(finished.focus.active,null);
+  assert.equal(finished.focus.today.count,1);
+  assert.equal(finished.focus.today.minutes,1);
+  assert.equal(finished.settings.trackingEnabled,false);
+  assert.equal(finished.activeSession,null);
+  console.log('PASS real one-minute Focus Mode session, unblock on expiry, single completion and paused tracking');
   await nav('Website Blocking');
   await button(view,'Edit rule for 127.0.0.1').click();
   const editRule = view.getByRole('dialog',{name:'Edit blocking rule'});

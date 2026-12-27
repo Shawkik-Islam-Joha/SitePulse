@@ -663,3 +663,48 @@ test('Quick resume cannot override a newer timed pause', async t => {
   assert.equal(p.local.settings.trackingEnabled,false);
   assert.equal(p.local.paused.until,noon+300000);
 });
+
+test('A lost focus alarm is repaired and a delayed wake never double-counts a completed session', async t => {
+  const p = await profile(t);
+  const create = chrome.alarms.create;
+  chrome.alarms.create = async (name,opts) => {
+    if (name === FOCUS_ALARM) throw Error('Alarm creation failed');
+    return create(name,opts);
+  };
+  assert.ok((await p.send(start(1))).ok);
+  assert.equal(p.alarms.has(FOCUS_ALARM),false);
+  assert.ok(p.local.diagnostics.errors.some(e=>e.scope === 'alarms'));
+  chrome.alarms.create = create;
+  p.advance(30000);
+  await chrome.alarms.onAlarm.fire({name:HEARTBEAT_ALARM_NAME});
+  assert.equal(p.alarms.get(FOCUS_ALARM).scheduledTime,noon+60000);
+  p.advance(31000);
+  assert.ok((await p.send(start(15))).ok);
+  const next = p.local.focus.active;
+  await chrome.alarms.onAlarm.fire({name:FOCUS_ALARM});
+  assert.deepEqual(p.local.focus.active,next);
+  assert.equal(p.alarms.get(FOCUS_ALARM).scheduledTime,next.until);
+  assert.deepEqual(p.local.focus.today,{date:today,count:1,minutes:1});
+  assert.equal(p.notices.length,1);
+});
+
+test('A five-minute exception ends with its focus session and cannot carry into a new timer', async t => {
+  const p = await profile(t);
+  await p.send(policy([{...rule,mode:'focus'}]));
+  await p.send(start(2));
+  assert.match(p.tab.url,interstitial);
+  const snooze = await p.block('SNOOZE_LIMIT');
+  assert.ok(snooze.ok);
+  assert.equal(p.session['web-break:'+host].until,noon+120000);
+  p.tab.url = snooze.target;
+  await p.flush();
+  assert.equal(p.tab.url,snooze.target);
+  await p.send({type:'STOP_FOCUS',id:p.local.focus.active.id});
+  await p.send(start(1));
+  assert.match(p.tab.url,interstitial);
+  p.advance(60000);
+  await chrome.alarms.onAlarm.fire({name:FOCUS_ALARM});
+  assert.equal((await p.block()).expired,true);
+  assert.equal((await p.block('RETURN_TO_SITE')).target,snooze.target);
+  assert.deepEqual(p.local.focus.today,{date:today,count:1,minutes:1});
+});
