@@ -1,0 +1,31 @@
+name: Check SitePulse website
+on:
+  push:
+    paths:
+      - 'website/**'
+      - '.github/workflows/website-checks.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test release selection and page rendering
+        run: python3 -B -m unittest discover -s website -v
+      - name: Test the interactive demo in Chromium
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright@1.62.1
+          npx playwright install chromium
+          mkdir captures
+          node website/test_demo.mjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: website-previews
+          path: captures/demo-*.png
+          retention-days: 7
+          if-no-files-found: warn

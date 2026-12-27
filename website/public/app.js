@@ -21,9 +21,66 @@ menu.onclick=()=>showMenu(menu.getAttribute('aria-expanded')!=='true');
 document.addEventListener('click',e=>{if(!menu.contains(e.target)) showMenu(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){showMenu(false);menu.focus()}});
 if($('#output')) setupDemo();
+// The preview never interacts with tabs or the extension. Keep one deadline
+// in memory so switching demo views or backgrounding the page costs no time.
+function setupFocusPreview(){
+  const root=$('.focus-preview');
+  const timer=$('[role="timer"]',root);
+  const status=$('[role="status"]',root);
+  const toggle=$('#preview-toggle',root);
+  const totals=$$('.preview-totals b',root);
+  const choices=$$('[data-minutes]',root);
+  const sites=$$('input',root);
+  let minutes=25, deadline=0, interval;
+
+  function draw(ms){
+    const seconds=Math.ceil(ms/1000);
+    const pad=n=>String(n).padStart(2,'0');
+    timer.textContent=pad(Math.floor(seconds/60))+':'+pad(seconds%60);
+    root.style.setProperty('--left',Math.min(100,100*ms/(minutes*60000))+'%');
+  }
+  function stop(completed){
+    clearInterval(interval);
+    deadline=0;
+    if(completed){
+      totals[0].textContent=Number(totals[0].textContent)+1;
+      totals[1].textContent=Number(totals[1].textContent)+minutes;
+    }
+    draw(minutes*60000);
+    status.textContent=completed?'Session complete':'Minutes';
+    toggle.textContent='Start demo';
+    choices.concat(sites).forEach(control=>control.disabled=false);
+  }
+  function tick(){
+    const left=deadline-Date.now();
+    if(left<=0) stop(true);
+    else draw(left);
+  }
+  choices.forEach(choice=>choice.onclick=()=>{
+    minutes=Number(choice.dataset.minutes);
+    choices.forEach(b=>b.setAttribute('aria-pressed',String(b===choice)));
+    stop(false);
+  });
+  toggle.onclick=()=>{
+    if(deadline) return stop(Date.now()>=deadline);
+    deadline=Date.now()+minutes*60000;
+    choices.concat(sites).forEach(control=>control.disabled=true);
+    const count=sites.filter(site=>site.checked).length;
+    status.textContent=count ? count+(count===1?' site selected':' sites selected') : 'Timer only';
+    toggle.textContent='End demo';
+    interval=setInterval(tick,1000);
+  };
+  document.addEventListener('visibilitychange',()=>{if(deadline) tick()});
+  return visible=>{
+    root.hidden=!visible;
+    if(visible && deadline) tick();
+  };
+}
+
 function setupDemo(){
  const output=$('#output'),select=$('.period select');
- let view='dashboard', graph='bar', mask=false;
+ const showFocus=setupFocusPreview();
+ let view='focus', graph='bar', mask=false;
  // Sample minutes are local constants. The demo never reads browser history.
  const periods={
    today:{values:[2,0,0,0,19,32,18,21,40,24,6,0],labels:['12am','','4am','','8am','','12pm','','4pm','','8pm',''],max:60,sessions:21,shares:[45,24,14,10,7]},
@@ -42,8 +99,11 @@ function setupDemo(){
    const p=periods[select.value], v=p.values, total=v.reduce((a,b)=>a+b,0);
    const amounts=siteMinutes(total);
    $$('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));
-   $('.panel h2').textContent={dashboard:'Dashboard',limits:'Usage limits',categories:'Categories',recap:'Recap'}[view];
-   $('.period').hidden=view==='limits';
+   $('.panel h2').textContent={focus:'Focus Mode',dashboard:'Dashboard',limits:'Usage limits',categories:'Categories',recap:'Recap'}[view];
+   $('.period').hidden=view==='limits' || view==='focus';
+   showFocus(view==='focus');
+   output.hidden=view==='focus';
+   if(view==='focus') return;
    if(view==='limits'){
      output.innerHTML='<div class="limit-list"><div class="card"><h3>Try a daily limit</h3><p>Drag a slider to see when a site would pause. These examples only affect this demo.</p></div>'+sites.map((site,i)=>'<div class="limit card"><div><h3>'+site+'</h3><p id="usage'+i+'"></p></div><input aria-label="'+site+' daily limit in minutes" type="range" min="5" max="180" step="5" value="'+limits[i]+'"><output></output></div>').join('')+'</div>';
      $$('.limit input').forEach((el,i)=>{

@@ -21,24 +21,28 @@
 <h2>Insights, timed pauses and reminders in v1.4.0</h2>
 <p>Smart Insights calculates patterns on your device. Timed pauses store start and end times locally. Tracking and limit enforcement resume automatically when the pause ends and your browser is active. Choose <strong>Stay paused</strong> to cancel the timer.</p>
 <p>The backup reminder is off by default. SitePulse stores the dates of your JSON export request, next reminder and last reminder attempt locally. If enabled, a dashboard message and a generic browser notification, when permitted, remind you after 30 days. You can postpone for seven days. SitePulse cannot confirm that you saved a download. It never automatically exports or uploads your data.</p>
+<h2>Focus Mode and website blocking in v1.5.0</h2>
+<p>Focus Mode saves the current timer and today’s completed session count and minutes in this browser. Timers measure elapsed time, including time with the browser closed. Pausing tracking stops usage recording and daily limits. It leaves timers and website blocks running.</p>
+<p>When a blocking rule is active, SitePulse checks the active website even if tracking is off or the site is excluded. A match redirects the tab. The site may start loading first. The return button uses only the site’s origin (scheme, hostname and port) from temporary browser session storage. It opens the homepage. The path, search terms and fragment are omitted. Temporary breaks also stay in session storage.</p>
+<p>Quick Actions checks the current website when you open that tab in the popup and verifies it again when you save. This does not turn tracking on. Rules, exceptions and dashboard preferences are saved locally. Manage them in <strong>Website Blocking</strong> and <strong>Dashboard → Customize</strong>.</p>
 <h2>Temporary information</h2>
-<p>To return you to a page after a snooze, SitePulse temporarily stores its full destination URL, including any path, query or fragment, with embedded credentials removed, in browser session storage. The address on the pause screen uses a random reference. The stored destination is removed on use, departure, tab closure, applicable history deletion, later date cleanup, or browser restart.</p>
+<p>For a daily usage limit, SitePulse temporarily stores its full destination URL, including any path, query or fragment, with embedded credentials removed, in browser session storage. The address on the pause screen uses a random reference. The stored destination is removed on use, departure, tab closure, applicable history deletion, later date cleanup, or browser restart.</p>
 <p>Retention previews temporarily store affected dates and counts in session storage. Dashboard links can contain a domain and date. Limit notifications may show a website or category name.</p>
 <h2>Permissions</h2>
 <dl>
-<dt>Tabs</dt><dd>Identify the active website, pause a site at its limit and, if enabled in v1.3.0 or later, identify the local file type.</dd>
+<dt>Tabs</dt><dd>Identify the active website for tracking, daily limits, optional website blocks and Quick Actions. Identify local file types only when enabled.</dd>
 <dt>Storage</dt><dd>Save local records, preferences, and temporary session information.</dd>
-<dt>Idle and alarms</dt><dd>Pause when you’re away, update time totals, check limits and resume timed pauses.</dd>
-<dt>Notifications</dt><dd>Show limit reminders, notification tests and optional backup reminders.</dd>
+<dt>Idle and alarms</dt><dd>Pause when you’re away, update time totals, check limits, resume timed pauses, finish focus sessions and apply scheduled blocks.</dd>
+<dt>Notifications</dt><dd>Show limit reminders, focus completion alerts, notification tests and optional backup reminders.</dd>
 <dt>Favicon</dt><dd>Request website icons through the browser’s favicon service.</dd>
 </dl>
 <h2>Your choices</h2>
 <ul><li>Pause tracking in the popup or exclude a domain in Settings. Exclusions cover subdomains and leave earlier records intact.</li>
-<li>Use <strong>Website Details → Delete history</strong> to remove one hostname’s records, or <strong>Clear Usage History</strong> to remove all usage and historical revisions while keeping your current rules.</li>
+<li>Use <strong>Website Details → Delete history</strong> to remove one hostname’s records, or <strong>Clear Usage History</strong> to remove all usage, historical revisions, focus timers and totals while keeping your current rules.</li>
 <li>History stays until you delete it by default. You can opt into a rolling 30, 90, or 365 days. Confirming the preview immediately deletes older records. The recent list holds up to 500 visits.</li>
 <li><strong>Factory Reset</strong> removes saved usage and settings and turns tracking off in v1.2.2 and later. In v1.2.1, reset turns tracking on.</li></ul>
 <h2>Backups and sharing</h2>
-<p>JSON and CSV files include domain names. The standard recap image shows top websites and categories. <strong>Save PNG without names</strong> hides those labels but keeps usage totals, rankings, and counts. Review exports before sharing. Clearing SitePulse data leaves downloaded files and the browser’s own history untouched.</p>
+<p>JSON and CSV files include domain names. From v1.5.0, JSON backups include dashboard preferences, blocking rules and exceptions. They omit focus timers, focus totals and temporary website breaks. Replacing your data restores the backed-up rules and layout and clears focus sessions. Merging keeps your current rules, layout and focus sessions. The standard recap image shows top websites and categories. <strong>Save PNG without names</strong> hides those labels but keeps usage totals, rankings, and counts. Review exports before sharing. Clearing SitePulse data leaves downloaded files and the browser’s own history untouched.</p>
 <h2>This website</h2>
 <p>The demo uses invented data. It cannot access the extension’s history. This site remembers your light or dark theme locally and uses no third-party analytics or advertising scripts. The hosting provider processes ordinary web requests. The Edge install button opens Microsoft Edge Add-ons. ZIP downloads and repository links take you to GitHub, which has its own <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
 <h2>Questions</h2><p>Use the <a href="https://github.com/Shawkik-Islam-Joha/SitePulse/issues">SitePulse issue tracker</a> for general questions. Issues are public, so keep personal browsing information out of them.</p>
