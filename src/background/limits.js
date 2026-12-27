@@ -1,9 +1,22 @@
+import { websiteMatch } from '../shared/blocking.js';
 import { reviewExpired } from './retention.js';
 import { LIMIT_ALARM_NAME, MAX_DIAGNOSTIC_ERRORS } from '../shared/constants.js';
 import { formatDuration, getDayKey, getFriendlyName, getLimitUsedMs, isDomainExcluded, isLimitActiveOnDate, normalizeUrl, resolveCategoryId } from '../shared/utils.js';
 import { idsOf } from './records.js';
 const pausePage = chrome.runtime.getURL('src/blocked/blocked.html');
 const blockKey = id => 'block:' + id;
+const breakKey = host => 'web-break:' + host;
+
+// Five-minute exceptions stay in browser session storage. A changed rule,
+// newly active schedule or new focus session must not inherit one.
+export async function websiteHit(s, host, now) {
+  const match = websiteMatch(s, host, now);
+  if (!match || match.strict) return match;
+  const key = breakKey(host);
+  const saved = (await chrome.storage.session.get(key))[key];
+  if (saved?.scope === match.scope && saved.until > now && saved.until - now <= 300000) return null;
+  return match;
+}
 export const forgetBlock = id => chrome.storage.session.remove(blockKey(id));
 export function logIssue(s, scope, message) {
   // Stable, non-sensitive error summaries only. Avoid logging tab objects, URLs or file contents.
@@ -14,9 +27,14 @@ export function logIssue(s, scope, message) {
   }].slice(-MAX_DIAGNOSTIC_ERRORS);
 }
 
-export async function purgeBlocks(now, all = false, domain = null) {
+export async function purgeBlocks(now, all = false, domain = null, keepTab = null) {
   const values = await chrome.storage.session.get(null);
-  const remove = Object.keys(values).filter(k => k.startsWith('block:') && (all || values[k]?.day !== getDayKey(now) || domain && values[k]?.domain === domain));
+  const remove = Object.keys(values).filter(k => {
+    if (k.startsWith('web-break:')) return all || values[k]?.until <= now || k === breakKey(domain);
+    if (!k.startsWith('block:') || k === blockKey(keepTab)) return false;
+    return all || (domain && values[k]?.domain === domain) ||
+      (!values[k]?.web && values[k]?.day !== getDayKey(now));
+  });
   // A dashboard can close without a cancel message. Expire its list of dates too.
   if (values.retentionReview && (all || reviewExpired(values.retentionReview, now))) {
     remove.push('retentionReview');
@@ -136,21 +154,24 @@ export async function enforce(s, tab, norm, now, decision) {
       [key]: {
         token,
         day: getDayKey(now),
-        target: norm.url,
+        // Blocking can run with tracking paused. Keep only the origin
+        // for the return button, never a path, query, fragment or credentials.
+        target: hit.reason === 'website' ? new URL(norm.url).origin + '/' : norm.url,
+        ...(hit.reason === 'website' ? {web:true, scope:hit.scope} : {}),
         domain: norm.domain,
         limitId: hit.limitId
       }
     });
     const win = await chrome.windows.get(tab.windowId);
     const fresh = await chrome.tabs.get(tab.id);
-    if (!fresh.active || fresh.incognito || fresh.discarded || fresh.url !== tab.url || fresh.windowId !== tab.windowId || fresh.pendingUrl || (!win.focused && !(s.settings.trackAudibleUnfocused && fresh.audible && !fresh.mutedInfo?.muted))) {
+    if (!fresh.active || fresh.incognito || fresh.discarded || fresh.url !== tab.url || fresh.windowId !== tab.windowId || fresh.pendingUrl || (!win.focused && (hit.reason === 'website' || !(s.settings.trackAudibleUnfocused && fresh.audible && !fresh.mutedInfo?.muted)))) {
       await forgetBlock(tab.id);
       return false;
     }
     await chrome.tabs.update(tab.id, {
       url: pausePage + '#' + token
     });
-    await notify(s, 'hit_' + hit.limitId, 'Daily limit reached: ' + hit.name, 'You reached your ' + formatDuration(hit.limitMs, 'compact') + ' limit for today.');
+    if (hit.reason !== 'website') await notify(s, 'hit_' + hit.limitId, 'Daily limit reached: ' + hit.name, 'You reached your ' + formatDuration(hit.limitMs, 'compact') + ' limit for today.');
     return true;
   } catch {
     await forgetBlock(tab.id).catch(() => {});
@@ -165,22 +186,33 @@ export async function blockAction(s, m, sender, now) {
   const key = blockKey(tabId);
   const rec = (await chrome.storage.session.get(key))[key];
   if (!rec || rec.token !== m.token || normalizeUrl(rec.target).domain !== rec.domain || (await chrome.tabs.get(tabId)).url !== pausePage + '#' + rec.token) throw new Error('Pause expired. Reopen the website.');
-  const hit = evaluate(s, rec.domain, now).violations[0];
-  if (m.type === 'GET_BLOCK') return {
-    ok: true,
-    domain: rec.domain,
-    expired: !hit,
-    ...hit
-  };
+  const web = await websiteHit(s, rec.domain, now);
+  const daily = evaluate(s, rec.domain, now).violations[0];
+  // A daily snooze never bypasses an independent site rule (or vice versa).
+  const hit = web || daily;
+  if (m.type === 'GET_BLOCK') {
+    const {scope, ...info} = hit || {};
+    const changed = hit && (rec.limitId !== hit.limitId || Boolean(web) !== Boolean(rec.web) ||
+      (web ? rec.scope !== web.scope : rec.day !== getDayKey(now)));
+    return {ok:true, domain:rec.domain, expired:!hit, originOnly:Boolean(rec.web),
+      changed:Boolean(changed), concurrent:Boolean(web && daily),
+      ...info, strict:Boolean(hit?.strict || daily?.strict)};
+  }
   if (hit) {
-    if (hit.strict || rec.limitId !== hit.limitId || rec.day !== getDayKey(now) || m.type !== 'SNOOZE_LIMIT') {
-      throw new Error('The limit changed or is strict. Reload this page.');
+    if ((web && daily) || hit.strict || daily?.strict || rec.limitId !== hit.limitId || m.type !== 'SNOOZE_LIMIT' ||
+        Boolean(web) !== Boolean(rec.web) || (web ? rec.scope !== web.scope : rec.day !== getDayKey(now))) {
+      throw new Error('Rule changed or strict.');
     }
-    const midnight = new Date(now);
-    midnight.setHours(24, 0, 0, 0);
-    s.snoozes[hit.limitId] = Math.min(now + 300000, +midnight);
     try {
-      await chrome.storage.local.set({snoozes:s.snoozes});
+      if (web) {
+        const until = Math.min(now + 300000, web.until ?? Infinity);
+        await chrome.storage.session.set({[breakKey(rec.domain)]:{scope:web.scope, until}});
+      } else {
+        const midnight = new Date(now);
+        midnight.setHours(24, 0, 0, 0);
+        s.snoozes[hit.limitId] = Math.min(now + 300000, +midnight);
+        await chrome.storage.local.set({snoozes:s.snoozes});
+      }
     } catch {
       return {ok:false,error:'Could not save the snooze. Check storage space and retry.'};
     }

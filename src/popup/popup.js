@@ -1,3 +1,6 @@
+import { focusTime } from '../shared/focus.js';
+import { watchFocus } from '../shared/focus-clock.js';
+import { startSession } from '../shared/storage.js';
 import { bindTrackingSwitch, pauseControl } from '../shared/pause-control.js';
 import { isLocalFile } from '../shared/local-files.js';
 import { historyView } from '../shared/limit-history.js';
@@ -37,6 +40,10 @@ let selectedDayKey = getDayKey();
 let currentBrowserDomain = '';
 
 const dom = {
+  focusBar: document.getElementById('focusBar'),
+  focusView: document.getElementById('focusView'),
+  focusClock: document.getElementById('focusClock'),
+  focusAction: document.getElementById('focusAction'),
   brandMark: document.getElementById('brandMark'),
   trackingToggle: document.getElementById('trackingToggle'),
   openDashboardBtn: document.getElementById('openDashboardBtn'),
@@ -62,6 +69,21 @@ function setupStaticChrome() {
   dom.nextDayBtn.appendChild(createIcon('chevron_right', 18));
   dom.todayBtn.appendChild(createIcon('chevrons_right', 18));
 
+  watchFocus();
+  dom.focusView.prepend(createIcon('timer', 16));
+  dom.focusView.onclick = () => openDashboard('focus');
+  dom.focusAction.onclick = async () => {
+    if (state?.focus.active) return openDashboard('focus');
+    dom.focusAction.disabled = true;
+    try {
+      await startSession(25, true);
+      await refresh();
+    } catch (error) {
+      showFailure(error);
+    } finally {
+      dom.focusAction.disabled = false;
+    }
+  };
   bindTrackingSwitch(dom.trackingToggle, () => state, refresh);
 
   dom.openDashboardBtn.addEventListener('click', () => {
@@ -410,6 +432,13 @@ function render() {
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
   dom.trackingToggle.setAttribute('aria-haspopup', state.settings.trackingEnabled ? 'dialog' : 'false');
   dom.trackingToggle.title = state.settings.trackingEnabled ? 'Choose how long to pause tracking' : 'Resume tracking';
+  dom.focusBar.classList.remove('hidden');
+  const timer = state.focus.active;
+  dom.focusAction.textContent = timer ? 'Manage' : 'Start 25 min';
+  dom.focusAction.title = timer ? 'Open this focus session' : 'Start 25 minutes with enabled focus rules';
+  dom.focusClock.textContent = timer ? focusTime(timer.until - Date.now()) : '';
+  if (timer) dom.focusClock.dataset.focusUntil = timer.until;
+  else delete dom.focusClock.dataset.focusUntil;
   showPause(state);
   renderLiveBanner();
   renderContent();
@@ -452,7 +481,7 @@ async function boot() {
     // Do not reset the selected past revision on unrelated live checkpoints.
     if (activeTab === 'limits' && selectedDayKey !== getDayKey() &&
         !Object.keys(changes).some(k => ['day:' + selectedDayKey, 'rules:' + selectedDayKey,
-          'paused', 'settings', 'categories', 'domainCategories', 'limits'].includes(k))) return;
+          'focus', 'paused', 'settings', 'categories', 'domainCategories', 'limits'].includes(k))) return;
     void refresh();
   });
 

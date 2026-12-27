@@ -140,3 +140,9 @@ body {
   gap: 10px;
   margin-top: 6px;
 }
+
+.blocked-domain-name, .blocked-title, .blocked-subtitle {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.blocked-strict svg { flex-shrink: 0; }

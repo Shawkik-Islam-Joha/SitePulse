@@ -290,7 +290,7 @@ export async function renderSettingsView(root, ctx) {
       el('h2', { className: 'card-title', style: { marginBottom: '12px' } }, 'Tracking & Display'),
       createSwitchRow({
         title: 'Website tracking',
-        desc: 'Turn off to choose how long to pause tracking and usage limits.',
+        desc: 'Turn off to pause tracking and daily limits. Focus timers and website blocks continue.',
         checked: s.trackingEnabled,
         prompts: true,
         onChange: async (next) => {
@@ -351,8 +351,8 @@ export async function renderSettingsView(root, ctx) {
         chartSelect
       ),
       createSwitchRow({
-        title: 'Limit notifications',
-        desc: 'Show browser notifications when nearing or reaching a daily site/category limit',
+        title: 'Limit and focus notifications',
+        desc: 'Show notifications for daily usage limits and completed focus sessions.',
         checked: s.notificationsEnabled,
         onChange: async (next) => {
           await updateSettings({ notificationsEnabled: next });
@@ -419,7 +419,7 @@ export async function renderSettingsView(root, ctx) {
       'section',
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Excluded Websites'),
-      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'Exclusions stop future tracking and limits for a domain and its subdomains. Existing history stays until cleared.'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'Exclusions stop future tracking and limits for a domain and its subdomains. Existing history and website blocks stay in place.'),
       el(
         'div',
         { style: { display: 'flex', gap: '8px', marginBottom: '14px' } },
@@ -460,8 +460,8 @@ export async function renderSettingsView(root, ctx) {
         title:replace?'Replace all SitePulse data?':'Merge SitePulse backup?',
         message:Object.keys(preview.days).length+' days and '+preview.limits.length+' limits. '+
           Object.keys(preview.limitHistory).length+' dates with limit history. '+
-          (replace?'This permanently replaces history, rules, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays off and its timer is cancelled. File preferences and backup reminders stay unchanged. Export your current data first.'
-          :'Current settings and matching daily activity records win. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
+          (replace?'This replaces all website blocks with '+preview.blocking.rules.length+' rules and '+preview.blocking.allow.length+' exceptions. It clears focus sessions and replaces history, limits, exclusions and preferences. Automatic deletion will turn off. Paused tracking stays off and its timer is cancelled. File preferences and backup reminders stay unchanged. Export your current data first.'
+          :'Current settings and matching daily activity records win. Website blocks and focus sessions stay unchanged. Excluded sites and dates outside your retention period are skipped. Limit history is imported only for complete new dates. New categories and limits may be added.'),
         confirmLabel:replace?'Replace Everything':'Merge Backup',
         danger:replace,
       });
@@ -482,7 +482,7 @@ export async function renderSettingsView(root, ctx) {
       'section',
       { className: 'm3-card' },
       el('h2', { className: 'card-title', style: { marginBottom: '6px' } }, 'Data & Privacy'),
-      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times and past limit settings. Keep them private.'),
+      el('p', { className: 'settings-row-desc', style: { margin: '0 0 14px' } }, 'History stays in this browser. Backups include site names, local file types, usage times, limit settings, blocking rules and exceptions. Focus timers and stats stay out of backups. Keep them private.'),
       createSwitchRow({
         title: 'Backup reminder',
         desc: 'Remind me every 30 days on the dashboard and by browser notification when available. JSON export requests restart the timer. Backups are always manual.',
@@ -547,7 +547,7 @@ export async function renderSettingsView(root, ctx) {
             onClick: async () => {
               const ok = await ctx.confirmDialog({
                 title: 'Clear usage history?',
-                message: 'This removes usage, past limit revisions, sessions, pause links and visit metadata. Saved rules, exclusions, categories, limits and preferences remain.',
+                message: 'This removes usage, past limit revisions, sessions, focus timers and stats, pause links and visit metadata. Saved rules, exclusions, categories, limits and preferences remain.',
                 confirmLabel: 'Clear History',
                 danger: true,
               });
@@ -569,7 +569,7 @@ export async function renderSettingsView(root, ctx) {
             onClick: async () => {
               const ok = await ctx.confirmDialog({
                 title: 'Reset SitePulse completely?',
-                message: 'This erases all history, custom categories, usage limits and settings. Tracking will turn off.',
+                message: 'This erases history, focus timers, categories, usage limits, website blocks, exceptions and settings. Tracking will turn off.',
                 confirmLabel: 'Reset Everything',
                 danger: true,
               });

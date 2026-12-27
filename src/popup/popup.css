@@ -242,3 +242,16 @@ body {
 
 .popup-shell .pause-control { padding: 4px 12px; }
 .popup-shell .pause-timer { flex-wrap: nowrap; }
+
+.focus-bar, #focusView {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--md-sys-color-primary);
+}
+.focus-bar { padding: 6px 14px; }
+#focusView { border: 0; padding: 6px 0; background: none; cursor: pointer; font-family: inherit; }
+#focusAction { margin-left: auto; }
+#focusClock { font-size: 15px; font-weight: 700; }

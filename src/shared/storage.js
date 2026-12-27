@@ -1,3 +1,5 @@
+import { readFocus } from './focus.js';
+import { checkBlocking } from './blocking.js';
 import { readPause, readReminder } from './schedule.js';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, RETENTION_OPTIONS, SCHEMA_VERSION } from './constants.js';
 import { validDay } from './utils.js';
@@ -42,6 +44,9 @@ export function createDefaultState() {
     domainMeta: {},
     days: {},
     limitHistory: {},
+    focus: readFocus(),
+    blocking: { rules: [], allow: [] },
+    blockRevision: '',
     paused: null,
     backupReminder: readReminder(),
     dismissedRecapYear: null,
@@ -70,11 +75,21 @@ export function normalizeState(raw) {
   if (raw.schemaVersion === SCHEMA_VERSION && raw.settings?.trackingEnabled === false) {
     state.paused = readPause(raw.paused);
   }
+  state.focus = readFocus(raw.focus);
+  state.blockRevision = typeof raw.blockRevision === 'string' ? raw.blockRevision : '';
   state.backupReminder = readReminder(raw.backupReminder);
   if (Array.isArray(raw.categories) && raw.categories.length) state.categories = raw.categories.filter(c => object(c) && c.id && typeof c.name === 'string');
   if (!state.categories.some(c => c.id === 'uncategorized')) state.categories.push({
     ...DEFAULT_CATEGORIES.at(-1)
   });
+  if (raw.blocking !== undefined) {
+    try {
+      state.blocking = checkBlocking(raw.blocking, new Set(state.categories.map(c => c.id)));
+    } catch {
+      // A damaged list must not prevent tracking, recovery or factory reset.
+      state.blockError = true;
+    }
+  }
   for (const name of ['domainCategories', 'snoozes', 'notifiedToday']) {
     if (object(raw[name])) state[name] = raw[name];
   }
@@ -109,7 +124,7 @@ export async function getState() {
 }
 
 export async function getDayState(keys) {
-  const fields = ['paused', 'schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
+  const fields = ['focus', 'paused', 'schemaVersion', 'settings', 'categories', 'domainCategories', 'limits', 'snoozes', 'activeSession', 'diagnostics'];
   const raw = await chrome.storage.local.get([...fields, ...keys.map(dayKey), ...keys.map(historyKey)]);
   if (raw.schemaVersion !== SCHEMA_VERSION) return getState();
   return normalizeState(raw);
@@ -123,6 +138,8 @@ export async function exportAllData() {
     days,
     recentSessions,
     limitHistory,
+    blocking,
+    blockError,
     limits
   } = await getState();
   // File tracking consent belongs to this profile. Only the history travels.
@@ -135,6 +152,8 @@ export async function exportAllData() {
     exportedAt: new Date().toISOString(),
     schemaVersion: SCHEMA_VERSION,
     settings: backupSettings,
+    // Focus sessions and temporary exceptions are local to this browser.
+    ...(!blockError && (blocking.rules.length || blocking.allow.length) ? { blocking } : {}),
     categories,
     domainCategories,
     days,
@@ -175,6 +194,9 @@ async function change(type, fields = {}) {
   if (!result.ok) throw new Error(result.error || 'Change could not be saved.');
   return result;
 }
+export const startSession = (minutes, block) => change('START_FOCUS', { minutes, block });
+export const stopSession = id => change('STOP_FOCUS', { id });
+export const saveBlocking = (blocking, revision) => change('SET_BLOCKING', { blocking, revision });
 export const pauseTracking = option => change('PAUSE_TRACKING', { option });
 export const endPause = (until, resume) => change('END_PAUSE', { until, resume });
 export const setFileType = (key, enabled) => change('FILE_TYPE', { key, enabled });

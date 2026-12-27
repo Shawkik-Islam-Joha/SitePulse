@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Limit Reached · SitePulse</title>
+  <title>SitePulse</title>
   <link rel="stylesheet" href="../styles/tokens.css" />
   <link rel="stylesheet" href="../styles/components.css" />
   <link rel="stylesheet" href="blocked.css" />
@@ -19,12 +19,10 @@
 
       <div id="siteBadge" class="blocked-site-badge"></div>
 
-      <h1 id="blockedTitle" class="blocked-title">Daily limit reached</h1>
-      <p role="status" id="blockedSubtitle" class="blocked-subtitle">
-        Take a breath and refocus — you've reached your scheduled limit for today.
-      </p>
+      <h1 id="blockedTitle" class="blocked-title">Checking website rules…</h1>
+      <p role="status" id="blockedSubtitle" class="blocked-subtitle"></p>
 
-      <div class="blocked-stats">
+      <div class="blocked-stats" style="display:none">
         <div class="blocked-stats-row">
           <span class="blocked-stats-label">Used today</span>
           <span id="usedLabel" class="blocked-stats-val tabular">—</span>
@@ -42,7 +40,7 @@
 
       <div class="blocked-actions">
         <button id="openDashboardBtn" class="m3-btn m3-btn-filled">Open Dashboard</button>
-        <button id="manageLimitsBtn" class="m3-btn m3-btn-tonal">Manage Limits</button>
+        <button id="manageLimitsBtn" class="m3-btn m3-btn-tonal">Manage blocks</button>
         <button id="snoozeBtn" class="m3-btn m3-btn-outlined hidden">Allow 5 more minutes</button>
       </div>
     </section>

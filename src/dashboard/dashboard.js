@@ -1,3 +1,7 @@
+import { renderFocusView } from './views/focus.js';
+import { renderBlockingView } from './views/blocking.js';
+import { watchFocus } from '../shared/focus-clock.js';
+import { focusTime } from '../shared/focus.js';
 import { FILE_KEYS } from '../shared/local-files.js';
 import { bindTrackingSwitch, pauseControl } from '../shared/pause-control.js';
 import { createBrandMark, createIcon } from '../shared/icons.js';
@@ -14,6 +18,8 @@ import { renderSettingsView } from './views/settings.js';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'focus', label: 'Focus Mode', icon: 'timer' },
+  { id: 'blocking', label: 'Website Blocking', icon: 'shield' },
   { id: 'limits', label: 'Usage Limits', icon: 'speed' },
   { id: 'categories', label: 'Categories', icon: 'category' },
   { id: 'recap', label: 'Recap', icon: 'sparkles' },
@@ -46,7 +52,7 @@ const dom = {
 function parseHash() {
   const raw = (window.location.hash || '#overview').slice(1);
   const [routePart, queryPart] = raw.split('?');
-  const valid = ['overview', 'limits', 'categories', 'recap', 'diagnostics', 'settings'];
+  const valid = [...NAV_ITEMS.map(item => item.id), 'settings'];
   const route = valid.includes(routePart) ? routePart : 'overview';
   return { route, params: new URLSearchParams(queryPart || '') };
 }
@@ -102,7 +108,7 @@ export function openModal({ title, body, footer = null, wide = false, onClose = 
 
   const shell=document.querySelector('.app-shell');
   shell.inert=true;
-  const focusable=()=>[...backdrop.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')]
+  const focusable=()=>[...backdrop.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')]
     .filter(node=>node.getClientRects().length);
   const onKey=e=>{
     if (e.key==='Escape') {e.preventDefault();close();return}
@@ -230,6 +236,10 @@ function buildSidebarChrome() {
       createIcon(item.icon, 20),
       el('span', null, item.label)
     );
+    if (item.id === 'focus') {
+      dom.focusBadge = el('span', {className:'m3-nav-badge tabular hidden', 'aria-hidden':'true'});
+      btn.appendChild(dom.focusBadge);
+    }
     if (item.id === 'recap') dom.recapNav = btn;
     dom.nav.appendChild(btn);
   }
@@ -265,6 +275,12 @@ function updateSidebarStatus() {
   dom.trackingToggle.setAttribute('aria-checked', String(Boolean(state.settings.trackingEnabled)));
   dom.trackingToggle.setAttribute('aria-haspopup', state.settings.trackingEnabled ? 'dialog' : 'false');
   dom.trackingToggle.title = state.settings.trackingEnabled ? 'Choose how long to pause tracking' : 'Resume tracking';
+  const until = state.focus.active?.until;
+  dom.focusBadge.classList.toggle('hidden', !until);
+  if (until) {
+    dom.focusBadge.dataset.focusUntil = until;
+    dom.focusBadge.textContent = focusTime(until - Date.now());
+  } else delete dom.focusBadge.dataset.focusUntil;
   showPause(state);
   dom.liveStatus.classList.toggle('hidden', Boolean(state.paused));
   clearEl(dom.liveStatus);
@@ -327,6 +343,16 @@ async function renderCurrentView(scrollTop = false) {
   clearEl(fragmentParent);
 
   switch (currentRoute) {
+    case 'focus':
+      renderFocusView(fragmentParent, ctx);
+      break;
+    case 'blocking':
+      renderBlockingView(fragmentParent, ctx);
+      if (routeParams.has('add')) {
+        routeParams.delete('add');
+        history.replaceState(null, '', '#blocking');
+      }
+      break;
     case 'limits':
       await renderLimitsView(fragmentParent, ctx);
       break;
@@ -378,7 +404,7 @@ function handleRouteChange() {
   routeParams = params;
   updateActiveNav();
   const render = pendingRefresh ? refreshStateAndView(true) : renderCurrentView(true);
-  void render.then(()=>dom.viewContainer.focus({preventScroll:true}));
+  void render.then(()=>{ if (!dom.modalRoot.childElementCount) dom.viewContainer.focus({preventScroll:true}); });
 }
 
 let storageDebounce = null;
@@ -394,6 +420,7 @@ function fileHistoryChanged(keys, changes) {
 
 async function boot() {
   installErrorFeedback();
+  watchFocus();
   buildSidebarChrome();
   watchRecapSeason();
   const reply=await sendBgMessage({type:'FLUSH_NOW'});
@@ -434,7 +461,7 @@ async function boot() {
     storageDebounce=setTimeout(()=>{
       storageDebounce = null;
       const editing=dom.modalRoot.childElementCount>0 || dom.viewContainer.querySelector('input:focus,select:focus');
-      const keepView=!needsRender && (editing || ['settings','categories'].includes(currentRoute));
+      const keepView=!needsRender && (editing || ['settings','categories','focus','blocking'].includes(currentRoute));
       needsRender = false;
       void refreshStateAndView(false,!keepView);
     },180);

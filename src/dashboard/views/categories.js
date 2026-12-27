@@ -280,7 +280,7 @@ export async function renderCategoriesView(root, ctx) {
                 e.stopPropagation();
                 const ok = await ctx.confirmDialog({
                   title: `Delete "${cat.name}"?`,
-                  message: 'This also removes its website assignments and category limits. Recorded time is preserved.',
+                  message: 'This also removes its website assignments, category limits and blocking rules. Recorded time is preserved.',
                   confirmLabel: 'Delete',
                   danger: true,
                 });

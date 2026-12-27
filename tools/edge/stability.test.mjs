@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { HEARTBEAT_ALARM_NAME, SCHEMA_VERSION } from '../../src/shared/constants.js';
+import { FOCUS_ALARM } from '../../src/shared/focus.js';
+import { SCHEDULE_ALARM } from '../../src/shared/blocking.js';
 import { PAUSE_ALARM } from '../../src/shared/schedule.js';
 import { createDefaultState, createEmptyDay, dayKey, exportAllData, historyKey,
   importAllData, upsertLimit, upsertCategory, deleteCategory, deleteLimit, toggleLimit } from '../../src/shared/storage.js';
@@ -28,6 +30,11 @@ let instance = 0;
 async function profile(t, initial = createDefaultState()) {
   const local = structuredClone(initial);
   const session = {};
+  const notices = [];
+  const tab = {id:1, windowId:1, active:true, url:'https://'+host+'/'};
+  const block = (type='GET_BLOCK', token=tab.url.split('#')[1]) =>
+    new Promise(resolve => chrome.runtime.onMessage.fire({type, token},
+      {id:'fixture',url:tab.url,tab:structuredClone(tab)},resolve));
   const alarms = new Map();
   const reads = [], writes = [];
   let now = noon;
@@ -54,9 +61,11 @@ async function profile(t, initial = createDefaultState()) {
         onMessage:event(), onInstalled:event(), onStartup:event() },
       storage: {local:area(local), session:area(session)},
       action: {setBadgeText:noop, setBadgeBackgroundColor:noop},
-      windows: {onFocusChanged:event(), getLastFocused:async()=>({id:1, focused:true})},
+      notifications: {getPermissionLevel:async()=>'granted', create:async (id,record)=>notices.push({id,...record})},
+      windows: {get:async()=>({id:1,focused:true}), onFocusChanged:event(), getLastFocused:async()=>({id:1, focused:true})},
       tabs: {onUpdated:event(), onActivated:event(), onRemoved:event(), onReplaced:event(),
-        query:async()=>[{id:1, windowId:1, active:true, url:'https://'+host+'/'}]},
+        query:async()=>[structuredClone(tab)], get:async()=>structuredClone(tab),
+        update:async(id, patch)=>{ assert.equal(id,tab.id); Object.assign(tab,patch); }},
       idle: {onStateChanged:event(), setDetectionInterval:noop, queryState:async()=>'active'},
       alarms: {onAlarm:event(), get:async k=>alarms.get(k), clear:async k=>alarms.delete(k),
         create:async (k,v)=>alarms.set(k,{...v, scheduledTime:v.when ?? now+v.periodInMinutes*60000})}
@@ -65,7 +74,7 @@ async function profile(t, initial = createDefaultState()) {
   }
   t.after(() => { delete globalThis.chrome; });
   await wake();
-  return { local, session, alarms, reads, writes, wake, send, advance(ms) { now += ms; },
+  return { tab, block, notices, local, session, alarms, reads, writes, wake, send, advance(ms) { now += ms; },
     flush: () => send({type:'FLUSH_NOW'}) };
 }
 
@@ -249,4 +258,214 @@ test('Routine tracking and a single assignment avoid rewriting unrelated dates',
   await p.send({type:'ASSIGN',domain:host,categoryId:'work'});
   assert.equal(p.local[old].categories.work, 5000);
   assert.ok(!p.writes.at(-1).includes(historyKey(yesterday)));
+});
+
+const start = (minutes=25, block=true) => ({type:'START_FOCUS',minutes,block});
+const rule = {id:'rule', enabled:true, strict:false, mode:'always', domains:[host]};
+const policy = (rules, revision='', allow=[]) => ({type:'SET_BLOCKING',revision,blocking:{rules,allow}});
+const interstitial = /\/src\/blocked\/blocked\.html#[a-f0-9-]+$/;
+
+test('Concurrent sessions, stale stops and service worker restarts do not change the deadline', async t => {
+  const p = await profile(t);
+  const replies = await Promise.all([p.send(start()), p.send(start(10))]);
+  assert.deepEqual(replies.map(r=>r.ok), [true,false]);
+  const session = structuredClone(p.local.focus.active);
+  assert.equal(session.until,noon+25*60000);
+  assert.equal(p.alarms.get(FOCUS_ALARM).scheduledTime,session.until);
+  p.advance(10*60000);
+  p.alarms.clear();
+  await p.wake();
+  await chrome.runtime.onStartup.fire();
+  assert.deepEqual(p.local.focus.active,session);
+  assert.equal(p.alarms.get(FOCUS_ALARM).scheduledTime,session.until);
+  assert.equal((await p.send({type:'STOP_FOCUS',id:'stale'})).ok,false);
+  p.advance(15*60000);
+  await Promise.all([chrome.alarms.onAlarm.fire({name:FOCUS_ALARM}), p.flush()]);
+  assert.deepEqual(p.local.focus,{active:null,today:{date:today,count:1,minutes:25}});
+  assert.equal(p.alarms.has(FOCUS_ALARM),false);
+  assert.equal(p.notices.length,1);
+  assert.match(p.notices[0].id,/^sitepulse-focus-/);
+  assert.equal(p.local.activeSession,null);
+  assert.equal(p.local[dayKey(today)],undefined);
+});
+
+test('Cancelled, delayed and notification-denied sessions never replay an alert', async t => {
+  const p = await profile(t);
+  await p.send(start(1));
+  const {id} = p.local.focus.active;
+  assert.ok((await p.send({type:'STOP_FOCUS',id})).ok);
+  assert.equal(p.alarms.has(FOCUS_ALARM),false);
+  assert.equal(p.local.focus.today,null);
+  await p.send(start(1));
+  assert.equal((await p.send({type:'STOP_FOCUS',id})).ok,false);
+  p.advance(7*60000);
+  await p.flush();
+  await p.send(start(2));
+  chrome.notifications.getPermissionLevel = async ()=>'denied';
+  p.advance(120000);
+  await p.flush();
+  assert.equal(p.local.focus.today.minutes,3);
+  assert.equal(p.local.focus.today.count,2);
+  assert.deepEqual(p.notices,[]);
+  await p.send(start(2));
+  p.advance(-1000);
+  await p.flush();
+  assert.equal(p.local.focus.active,null);
+  assert.equal(p.local.focus.today.count,2);
+});
+
+test('Focus blocks respect opt-out, tracking pause, strict mode and early termination', async t => {
+  const p = await profile(t);
+  const url = 'https://user:password@sample.test/private/path?search=secret#token';
+  p.tab.url = url;
+  assert.ok((await p.send(policy([{...rule,mode:'focus',strict:true}]))).ok);
+  await p.send(start(15,false));
+  assert.equal(p.tab.url,url);
+  await p.send({type:'STOP_FOCUS',id:p.local.focus.active.id});
+  await p.send(start());
+  assert.match(p.tab.url,interstitial);
+  const info = await p.block();
+  assert.equal(info.mode,'focus');
+  assert.equal(info.strict,true);
+  assert.equal(info.until,noon+25*60000);
+  assert.equal((await p.block('GET_BLOCK','wrong')).ok,false);
+  assert.equal((await p.block('SNOOZE_LIMIT')).ok,false);
+  assert.equal((await p.block('RETURN_TO_SITE')).ok,false);
+  assert.doesNotMatch(JSON.stringify([p.session,p.local,info]),/private\/path|password|search=secret/);
+  assert.equal(p.local.activeSession,null);
+  await p.send({type:'STOP_FOCUS',id:p.local.focus.active.id});
+  assert.ok((await p.block()).expired);
+  assert.deepEqual(await p.block('RETURN_TO_SITE'),{ok:true,target:'https://sample.test/'});
+  assert.equal((await p.block()).ok,false);
+});
+
+test('Snooze applies for five minutes to the same domain and rule set only', async t => {
+  const p = await profile(t);
+  await p.send(policy([rule]));
+  const url = (await p.block('SNOOZE_LIMIT')).target;
+  assert.equal(url,'https://sample.test/');
+  p.tab.url = url;
+  await p.send(start(15)); // An unrelated timer does not cancel the exception.
+  p.advance(299999);
+  await p.flush();
+  assert.equal(p.tab.url,url);
+  p.advance(1);
+  await p.flush();
+  assert.match(p.tab.url,interstitial);
+  p.tab.url = (await p.block('SNOOZE_LIMIT')).target;
+  await p.send(policy([{...rule,strict:true}],p.local.blockRevision));
+  assert.match(p.tab.url,interstitial);
+  assert.equal((await p.block()).strict,true);
+});
+
+test('Overlapping daily limit and website rule cannot grant each other a snooze', async t => {
+  const data = createDefaultState();
+  data.settings.trackingEnabled = true;
+  data[dayKey(today)] = day(70000);
+  data.limits = [limit];
+  const p = await profile(t,data);
+  await p.send(policy([rule]));
+  assert.equal((await p.block()).concurrent,true);
+  assert.equal((await p.block('SNOOZE_LIMIT')).ok,false);
+  await p.send(policy([],p.local.blockRevision));
+  const info = await p.block();
+  assert.equal(info.reason,'site');
+  assert.equal(info.changed,true);
+  assert.equal((await p.block('SNOOZE_LIMIT')).ok,false);
+  assert.deepEqual(p.local.snoozes,{});
+});
+
+test('A scheduled block wakes on both boundaries and works on a tracking exclusion', async t => {
+  const data = createDefaultState();
+  data.settings.trackingEnabled = true;
+  data.settings.excludedDomains = [host];
+  const p = await profile(t,data);
+  await p.send(policy([{...rule,mode:'schedule',start:'12:01',end:'12:03',days:[new Date(noon).getDay()]}]));
+  assert.equal(p.local.activeSession,null);
+  assert.equal(p.alarms.get(SCHEDULE_ALARM).scheduledTime,noon+60000);
+  p.advance(60000);
+  await chrome.alarms.onAlarm.fire({name:SCHEDULE_ALARM});
+  assert.match(p.tab.url,interstitial);
+  assert.equal((await p.block()).until,noon+180000);
+  assert.equal(p.alarms.get(SCHEDULE_ALARM).scheduledTime,noon+180000);
+  p.advance(120000);
+  await chrome.alarms.onAlarm.fire({name:SCHEDULE_ALARM});
+  assert.ok((await p.block()).expired);
+  assert.equal(p.local[dayKey(today)],undefined);
+});
+
+test('Private, pending, file, unrelated and background tabs are never redirected', async t => {
+  const p = await profile(t);
+  const normal = structuredClone(p.tab);
+  p.tab.incognito = true;
+  await p.send(policy([rule]));
+  assert.equal(p.tab.url,normal.url);
+  for (const patch of [{url:'file:///private/sample.test'}, {active:false}, {discarded:true},
+    {url:'https://unrelatedsample.test/'}, {pendingUrl:'https://other.test/'}]) {
+    Object.assign(p.tab,normal,{incognito:false,pendingUrl:undefined,discarded:false},patch);
+    const url = p.tab.url;
+    await p.flush();
+    assert.equal(p.tab.url,url);
+  }
+  assert.doesNotMatch(JSON.stringify([p.session,p.local]),/file:|private\//);
+  assert.equal(p.session['block:1'],undefined);
+});
+
+test('Rule revisions reject concurrent writes and a failed save never redirects the tab', async t => {
+  const p = await profile(t);
+  const replies = await Promise.all([p.send(policy([rule],'',[host])),p.send(policy([]))]);
+  assert.deepEqual(replies.map(r=>r.ok),[true,false]);
+  const before = structuredClone(p.local.blocking);
+  const revision = p.local.blockRevision;
+  await p.flush();
+  await p.flush();
+  assert.equal(p.reads.filter(k=>k==='blocking').length,1);
+  assert.equal(p.writes.filter(keys=>keys.includes('blocking')).length,1);
+  chrome.storage.local.set = async()=>{throw Error('QUOTA_BYTES exceeded');};
+  assert.equal((await p.send(policy([rule],revision))).ok,false);
+  assert.deepEqual(p.local.blocking,before);
+  await p.wake();
+  await p.flush();
+  assert.equal(p.tab.url,'https://sample.test/');
+  assert.deepEqual(p.local.blocking,before);
+});
+
+test('Backup modes, clearing history and reset preserve only intended blocking and focus state', async t => {
+  const p = await profile(t);
+  await p.send(policy([rule],'',[host]));
+  const copy = await exportAllData();
+  assert.deepEqual(copy.blocking,p.local.blocking);
+  assert.ok(!Object.hasOwn(copy,'focus'));
+  await p.send(policy([],p.local.blockRevision));
+  await p.send(start());
+  await importAllData(copy,'merge');
+  assert.equal(p.local.blocking.rules.length,0);
+  assert.ok(p.local.focus.active);
+  await importAllData(copy,'replace');
+  assert.deepEqual(p.local.blocking,copy.blocking);
+  assert.equal(p.local.focus.active,null);
+  await p.send(start());
+  await p.send({type:'CLEAR_HISTORY'});
+  assert.deepEqual(p.local.blocking,copy.blocking);
+  assert.deepEqual(p.local.focus,{active:null,today:null});
+  const broken = {...copy,blocking:{rules:[{...rule,domains:['site.test/path']}],allow:[]}};
+  await assert.rejects(importAllData(broken,'replace'),/invalid domain/i);
+  assert.deepEqual(p.local.blocking,copy.blocking);
+  await p.send({type:'RESET_ALL'});
+  assert.deepEqual(p.local.blocking,{rules:[],allow:[]});
+  assert.equal(p.alarms.has(FOCUS_ALARM),false);
+});
+
+test('Category blocking follows assignment changes and cleans up on category deletion', async t => {
+  const p = await profile(t);
+  await upsertCategory(category);
+  const cat = {...rule,category:category.id};
+  delete cat.domains;
+  assert.ok((await p.send(policy([cat]))).ok);
+  await p.send({type:'ASSIGN',domain:host,categoryId:category.id});
+  assert.match(p.tab.url,interstitial);
+  assert.equal((await p.block()).categoryName,category.name);
+  await deleteCategory(category.id,category);
+  assert.ok((await p.block()).expired);
+  assert.equal(p.local.blocking.rules.length,0);
 });

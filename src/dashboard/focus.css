@@ -1,0 +1,89 @@
+.focus-layout {
+  display: grid;
+  grid-template-columns: minmax(380px, 1.4fr) minmax(265px, 1fr);
+  gap: 20px;
+  max-width: 1050px;
+}
+.focus-main, .focus-panel, .focus-side, .blocking-empty, .blocking-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.focus-main, .blocking-empty {
+  padding: 34px 20px;
+  text-align: center;
+  justify-content: center;
+  align-items: center;
+  background: radial-gradient(ellipse at top, var(--md-sys-color-state-hover), transparent 74%),
+    var(--md-sys-color-surface-container);
+}
+.focus-dial {
+  --remaining: 100%;
+  padding: 10px;
+  width: min(238px, 94%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: conic-gradient(var(--md-sys-color-primary) var(--remaining), var(--md-sys-color-surface-container-highest) 0);
+  margin-bottom: 6px;
+}
+.focus-center {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  background: var(--md-sys-color-surface-container);
+  border-radius: inherit;
+  color: var(--md-sys-color-primary);
+}
+.focus-digits { color: var(--md-sys-color-on-surface); font-size: clamp(35px, 7vw, 46px); letter-spacing:-.04em; }
+.focus-caption { font-size: 12px; font-weight: 600; }
+.focus-title, .focus-inline, .focus-presets, .focus-tip, .blocking-row, .blocking-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.focus-title { font-size: 17px; margin: 0; letter-spacing: -.02em; }
+.focus-presets, .blocking-actions, .blocking-row { flex-wrap: wrap; }
+.focus-presets, .blocking-empty .toolbar-controls { justify-content: center; gap: 6px; }
+.focus-inline, .focus-panel, .blocking-info { font-size: 14px; }
+.focus-inline input[type=number] { width: 86px; }
+.focus-inline input[type=checkbox] { width: 17px; height: 17px; cursor: pointer; accent-color: var(--md-sys-color-primary); }
+.focus-main .m3-btn-filled { min-width: 180px; height: 46px; }
+.focus-panel { align-items: start; padding: 24px; }
+.focus-title svg, .focus-tip svg { flex-shrink: 0; color: var(--md-sys-color-primary); }
+.focus-copy { color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 1.55; margin: 0; }
+.focus-tip { padding: 0 8px; align-items: flex-start; }
+.focus-stats { display: grid; width: 100%; grid-template-columns: 1fr 1fr; gap: 10px; }
+.focus-stats > div { padding: 14px; border-radius: var(--shape-md); background: var(--md-sys-color-surface-container-high); }
+.focus-stats strong { display: block; font-size: 28px; color: var(--md-sys-color-primary); }
+.blocking-list .blocking-row { padding: 16px 0; }
+.blocking-list .blocking-row:first-child { padding-top: 0; }
+.blocking-list .blocking-row:last-child { padding-bottom: 0; }
+.blocking-list .blocking-row + .blocking-row { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.blocking-row { gap: 14px; }
+.blocking-info { flex: 1 1 170px; min-width: 0; overflow-wrap: anywhere; }
+.blocking-info strong { display: block; margin-bottom: 4px; }
+.blocking-actions { gap: 4px; }
+.blocking-actions .badge-pill { margin-right: 8px; }
+.block-symbol { padding: 12px; display: inline-flex; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-radius: 16px; }
+.blocking-empty { padding: 44px 12px; border-radius: var(--shape-lg); }
+.blocking-fields textarea.m3-input { resize: vertical; height: auto; min-height: 90px; line-height: 1.45; }
+.blocking-fields .day-toggle-row { flex-wrap: wrap; }
+.blocking-error { color: var(--md-sys-color-error); font-size: 13px; font-weight: 600; }
+@media (max-width: 1020px) {
+  .focus-layout { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-height: 750px) and (min-width: 821px) {
+  .sidebar-nav .m3-nav-item { height: 39px; flex-shrink: 0; }
+  .sidebar { gap: 8px; padding-block: 12px; }
+}
+.blocking-fields .field-group, .blocking-fields .m3-select { min-width: 0; }
+.blocking-fields .m3-select { max-width: 100%; }
+.blocking-fields .field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 480px) {
+  .blocking-fields .field-row { grid-template-columns: 1fr; }
+  .focus-main, .focus-panel { padding: 18px 12px; }
+}

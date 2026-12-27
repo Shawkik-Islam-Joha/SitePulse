@@ -1,3 +1,5 @@
+import { startFocus } from '../shared/focus.js';
+import { checkBlocking } from '../shared/blocking.js';
 import { FILE_KEYS, isLocalFile } from '../shared/local-files.js';
 import { pauseDeadline, updateReminder } from '../shared/schedule.js';
 import { forgetRuleHistory } from './history.js';
@@ -8,24 +10,43 @@ import { claimSchedule, checkSettings, checkCategory, checkLimit, readBackup, va
 import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
 import { idsOf, rebuild, reclassify } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
-const config = ['paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
-export const writes = new Set(['PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
+const config = ['focus', 'paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
+export const writes = new Set(['START_FOCUS', 'STOP_FOCUS', 'SET_BLOCKING', 'PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
   'DISMISS_RECAP', 'RETENTION_APPLY', 'SETTINGS', 'TOGGLE_TRACKING', 'EXCLUSION', 'LIMIT', 'DELETE_LIMIT', 'ENABLE_LIMIT', 'CATEGORY', 'DELETE_CATEGORY', 'ASSIGN', 'RESET_ASSIGNMENTS', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'RESET_ACTIVE_SESSION', 'REPAIR_DATA']);
 export const fullRead = new Set(['CLEAR_FILES', 'RETENTION_APPLY', 'RESTORE', 'FORGET_SITE', 'CLEAR_HISTORY', 'RESET_ALL', 'REPAIR_DATA', 'ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY']);
 
+// The worker is the sole writer. The policy and its revision are replaced
+// together so a failed write never activates uncommitted rules. Never mutate
+// the cached policy. The small revision travels with every working set.
+let cache;
 // Shard by local day so an alarm's read and write volume is independent of archive length.
 export async function readWorkingSet(now) {
-  const raw = await chrome.storage.local.get([...runtime, ...config, 'schemaVersion', dayKey(getDayKey(now)), historyKey(getDayKey(now))]);
+  const raw = await chrome.storage.local.get([...runtime, ...config, 'schemaVersion', 'blockRevision', dayKey(getDayKey(now)), historyKey(getDayKey(now))]);
   const last = raw.activeSession?.lastCheckpointTime;
   if (Number.isFinite(last) && getDayKey(last) !== getDayKey(now)) {
     Object.assign(raw, await chrome.storage.local.get([dayKey(getDayKey(last)), historyKey(getDayKey(last))]));
   }
-  return normalizeState(raw);
+  const state = normalizeState(raw);
+  if (state.blockRevision) {
+    if (cache?.revision !== state.blockRevision || cache.area !== chrome.storage.local) {
+      const { blocking } = await chrome.storage.local.get('blocking');
+      try {
+        const policy = checkBlocking(blocking, idsOf(state));
+        cache = { revision:state.blockRevision, area:chrome.storage.local, policy };
+      } catch {
+        state.blockError = true;
+        return state;
+      }
+    }
+    state.blocking = cache.policy;
+  }
+  return state;
 }
 
 export async function commit(state, {
   all = false,
   configuration = false,
+  policyChanged = false,
   previousKeys = [],
   previousHistory = [],
   touched = null,
@@ -33,6 +54,10 @@ export async function commit(state, {
 } = {}) {
   const patch = {};
   for (const k of runtime) patch[k] = state[k];
+  if (policyChanged) {
+    patch.blocking = state.blocking;
+    patch.blockRevision = state.blockRevision;
+  }
   if (configuration || all) for (const k of config) patch[k] = state[k];
   if (all) {
     Object.assign(patch, {
@@ -142,6 +167,7 @@ function restore(state, msg, now) {
     source.settings.includeFilesInGoal = state.settings.includeFilesInGoal;
     // A replace while paused stays off indefinitely. Never import a restart timer.
     Object.assign(state, createDefaultState(), source, { dismissedRecapYear, backupReminder });
+    state.blockRevision = crypto.randomUUID();
     rebuild(state);
     return {
       skipped: 0
@@ -227,6 +253,18 @@ function checkOriginal(current, expected, validate, preserveToggle = false) {
 export function applyCommand(s, m, now = Date.now(), changedDays = null) {
   const ids = idsOf(s);
   switch (m.type) {
+    case 'START_FOCUS':
+      startFocus(s.focus, m.minutes, m.block, now);
+      break;
+    case 'STOP_FOCUS':
+      if (!s.focus.active || s.focus.active.id !== m.id) stale();
+      s.focus.active = null;
+      break;
+    case 'SET_BLOCKING':
+      if (m.revision !== s.blockRevision) stale();
+      s.blocking = checkBlocking(m.blocking, ids);
+      s.blockRevision = crypto.randomUUID();
+      break;
     case 'PAUSE_TRACKING': {
       if (!s.settings.trackingEnabled) throw new Error('Tracking is already paused.');
       const until = pauseDeadline(m.option, now);
@@ -348,6 +386,10 @@ export function applyCommand(s, m, now = Date.now(), changedDays = null) {
         if (!category) stale();
         checkOriginal(category, m.expected, checkCategory);
         s.categories = s.categories.filter(c => c.id !== m.id);
+        if (s.blocking.rules.some(r => r.category === m.id)) {
+          s.blocking = {...s.blocking, rules:s.blocking.rules.filter(r => r.category !== m.id)};
+          s.blockRevision = crypto.randomUUID();
+        }
         for (const [key, id] of Object.entries(s.domainCategories)) if (id === m.id) delete s.domainCategories[key];
         s.limits = s.limits.filter(l => {
           if (l.type !== 'category' || l.target !== m.id) return true;
@@ -385,6 +427,7 @@ export function applyCommand(s, m, now = Date.now(), changedDays = null) {
       break;
     case 'CLEAR_HISTORY':
       Object.assign(s, {
+        focus: createDefaultState().focus,
         days: {},
         limitHistory: {},
         domainMeta: {},
@@ -398,6 +441,7 @@ export function applyCommand(s, m, now = Date.now(), changedDays = null) {
       break;
     case 'RESET_ALL':
       Object.assign(s, createDefaultState());
+      s.blockRevision = crypto.randomUUID();
       break;
     case 'RESET_ACTIVE_SESSION':
       s.activeSession = null;

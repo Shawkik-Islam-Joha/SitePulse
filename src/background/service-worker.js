@@ -1,3 +1,6 @@
+import { FOCUS_ALARM, settleFocus } from '../shared/focus.js';
+import { SCHEDULE_ALARM, activeUntil } from '../shared/blocking.js';
+import { notifyFocus, syncWakes } from './focus.js';
 import { PAUSE_ALARM, reminderDue } from '../shared/schedule.js';
 import { fileEnabled, isLocalFile, localFileKey } from '../shared/local-files.js';
 import { recordRules } from './history.js';
@@ -7,7 +10,7 @@ import { getState } from '../shared/storage.js';
 import { addDays, formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
 import { applyCommand, commit, fullRead, prepare, readWorkingSet, writes } from './database.js';
 import { activate, anomalies, checkpoint, endVisit, prune } from './records.js';
-import { blockAction, enforce, evaluate, forgetBlock, logIssue, purgeBlocks, schedule } from './limits.js';
+import { blockAction, enforce, evaluate, forgetBlock, logIssue, purgeBlocks, schedule, websiteHit } from './limits.js';
 const session = chrome.storage.session;
 let ready = false;
 let queue = Promise.resolve();
@@ -75,48 +78,53 @@ async function failure(error) {
   };
 }
 
-async function context(state) {
-  if (!state.settings.trackingEnabled) return {
-    reason: 'off'
-  };
-  try {
-    chrome.idle.setDetectionInterval(state.settings.idleThresholdSeconds);
-    const idle = await chrome.idle.queryState(state.settings.idleThresholdSeconds);
-    if (idle !== 'active') return {
-      reason: idle
-    };
-  } catch {
-    logIssue(state, 'idle', 'Idle state unavailable. Tracking paused until the next check.');
-    return {
-      reason: 'unknown'
-    };
+async function context(state, now) {
+  const canBlock = state.blocking.rules.some(rule => activeUntil(rule, state.focus.active, now));
+  let inactive = 'off';
+  if (state.settings.trackingEnabled) {
+    try {
+      chrome.idle.setDetectionInterval(state.settings.idleThresholdSeconds);
+      const idle = await chrome.idle.queryState(state.settings.idleThresholdSeconds);
+      inactive = idle === 'active' ? null : idle;
+    } catch {
+      logIssue(state, 'idle', 'Idle state unavailable. Tracking paused until the next check.');
+      inactive = 'unknown';
+    }
   }
+  if (inactive && !canBlock) return {reason:inactive};
   try {
     const win = await chrome.windows.getLastFocused({
       populate: false
     });
     if (!win || win.incognito) return {
-      reason: 'private'
+      reason: inactive || 'private'
     };
     const [tab] = await chrome.tabs.query({
       active: true,
       windowId: win.id
     });
     if (!tab?.active || tab.windowId !== win.id || tab.incognito || tab.discarded || tab.pendingUrl && tab.pendingUrl !== tab.url) return {
-      reason: 'unavailable'
+      reason: inactive || 'unavailable'
     };
     if (!win.focused && !(state.settings.trackAudibleUnfocused && tab.audible && !tab.mutedInfo?.muted)) {
       return {
-        reason: 'unfocused'
+        reason: inactive || 'unfocused'
       };
     }
+    // Explicit blocks work independently of tracking. Never pass an
+    // untracked tab into the visit recorder or ordinary usage limits.
+    const norm = normalizeUrl(tab.url);
+    if (canBlock && norm.isTrackable && win.focused) {
+      const hit = await websiteHit(state, norm.domain, now);
+      if (hit) return {tab, norm, hit, reason:inactive};
+    }
+    if (inactive) return {reason:inactive};
     if (tab.url?.startsWith('file:')) {
       const key = state.settings.trackLocalFiles && localFileKey(tab.url);
       if (!fileEnabled(state.settings, key)) return { reason: 'ignored' };
       // Drop the raw tab at the classification boundary.
       return { tab: { id: tab.id, windowId: tab.windowId }, norm: { domain: key } };
     }
-    const norm = normalizeUrl(tab.url);
     if (!norm.isTrackable || isDomainExcluded(norm.domain, state.settings.excludedDomains)) return {
       reason: 'ignored'
     };
@@ -182,6 +190,11 @@ async function sync(reason, now, msg = null) {
     state = await getState();
     all = true;
   }
+  const previousRevision = state.blockRevision;
+  const previousStats = state.focus.today;
+  const hadTimer = Boolean(state.focus.active);
+  const finished = settleFocus(state.focus, now);
+  const focusChanged = (hadTimer && !state.focus.active) || previousStats !== state.focus.today;
   const previousKeys = all ? Object.keys(state.days) : [];
   const previousHistory = all ? Object.keys(state.limitHistory) : [];
   const partial = categoryEdit || msg?.type === 'RETENTION_APPLY' || !fullRead.has(msg?.type);
@@ -201,7 +214,7 @@ async function sync(reason, now, msg = null) {
 
   // A scheduled wake can arrive without an idle transition after system sleep.
   // Do not infer activity for a gap when the first observation is locked or unknown.
-  let current = await context(state);
+  let current = await context(state, now);
   const missedIdle = ['idle','locked','unknown'].includes(current.reason) && !reason.startsWith('idle-');
   if (missedIdle || !state.settings.trackingEnabled) state.activeSession = null;
   // Recovery and destructive actions must remain available even with a broken active record.
@@ -245,7 +258,7 @@ async function sync(reason, now, msg = null) {
         error: err.message
       };
     }
-    current = await context(state);
+    current = await context(state, now);
   }
   if (pendingAlarmError) {
     logIssue(state, 'alarms', 'Heartbeat unavailable. Check extension permissions and reload.');
@@ -263,9 +276,11 @@ async function sync(reason, now, msg = null) {
     (!reminder.notifiedOn || addDays(reminder.notifiedOn, 30) <= today);
   // Commit before notifying. A second wake or tab cannot send the same alert.
   if (notify) reminder.notifiedOn = today;
+  const policyChanged = previousRevision !== state.blockRevision;
   const commitOptions = {
     all,
-    configuration: Boolean(msg || expired || notify),
+    configuration: Boolean(msg || expired || notify || focusChanged),
+    policyChanged,
     previousKeys,
     previousHistory,
     touched,
@@ -274,7 +289,14 @@ async function sync(reason, now, msg = null) {
   const disabledFile = key => isLocalFile(key) && !fileEnabled(state.settings, key);
   if (disabledFile(state.activeSession?.domain)) state.activeSession = null;
   for (const key of Object.keys(state.resume)) if (disabledFile(key)) delete state.resume[key];
-  if (!tab) {
+  if (current.hit) {
+    endVisit(state);
+    if (!state.settings.trackingEnabled) state.resume = {};
+    await commit(state, commitOptions);
+    // Existing limits keep their own snooze and notification policy.
+    const redirected = await enforce(state, tab, norm, now, {violations:[current.hit], warnings:[], next:Infinity});
+    if (!redirected) await chrome.storage.local.set({ diagnostics:state.diagnostics });
+  } else if (!tab) {
     endVisit(state);
     if (current.reason === 'off') state.resume = {};
     await schedule(state);
@@ -304,9 +326,18 @@ async function sync(reason, now, msg = null) {
   if (fresh || msg || expired || reason === 'flush' || reason === 'heartbeat' || reason === 'resume') {
     await syncPauseAlarm(state.paused);
   }
+  const cleared = ['CLEAR_HISTORY', 'RESET_ALL'].includes(msg?.type) ||
+    (msg?.type === 'RESTORE' && msg.mode === 'replace');
+  if (fresh || msg || focusChanged || ['heartbeat','flush','schedule','focus-end'].includes(reason)) {
+    if (!await syncWakes(state, now)) {
+      logIssue(state, 'alarms', 'Focus or blocking alarm unavailable. The heartbeat will retry.');
+      await chrome.storage.local.set({diagnostics:state.diagnostics}).catch(() => {});
+    }
+  }
+  if (!cleared && finished && state.settings.notificationsEnabled) await notifyFocus(finished, now);
   if (notify) await notifyBackup();
   if (fresh || reason === 'heartbeat' || all) {
-    await purgeBlocks(now, ['CLEAR_HISTORY', 'RESET_ALL'].includes(msg?.type) || msg?.type === 'RESTORE' && msg.mode === 'replace', msg?.type === 'FORGET_SITE' ? msg.domain : null);
+    await purgeBlocks(now, cleared, msg?.type === 'FORGET_SITE' ? msg.domain : null, current.hit && tab?.id);
   }
   if (invalidateClock) await session.remove('fault');
   invalidateClock = false;
@@ -363,7 +394,7 @@ async function handle(m, sender, now) {
     } catch {
       return {
         ok: false,
-        error: 'Pause page expired or limit changed. Reload or reopen the site.'
+        error: 'This page expired or a rule changed. Reopen the website to check again.'
       };
     }
   }
@@ -459,6 +490,8 @@ chrome.idle.onStateChanged.addListener(state => event('idle-' + state));
 chrome.alarms.onAlarm.addListener(({
   name
 }) => {
+  if (name === FOCUS_ALARM) return event('focus-end');
+  if (name === SCHEDULE_ALARM) return event('schedule');
   if (name === PAUSE_ALARM) return event('resume');
   if (name === HEARTBEAT_ALARM_NAME) return event('heartbeat');
   if (name === LIMIT_ALARM_NAME) return event('limit');

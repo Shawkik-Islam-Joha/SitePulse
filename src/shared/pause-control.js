@@ -17,7 +17,7 @@ function choosePause() {
       el('div', { className: 'pause-heading' },
         el('span', { className: 'pause-symbol', 'aria-hidden': 'true' }, createIcon('pause', 20)),
         el('h2', { id: 'pause-title' }, 'Pause tracking?')),
-      el('p', { id: 'pause-description' }, 'How long should SitePulse pause tracking and usage limits?'),
+      el('p', { id: 'pause-description' }, 'How long should SitePulse pause tracking and usage limits? Focus timers and website blocks continue.'),
       el('div', { className: 'pause-choices' }, ...PAUSE_OPTIONS.map(([key, label]) =>
         el('button', {
           type: 'button', className: 'pause-option', dataset: { duration: key },
