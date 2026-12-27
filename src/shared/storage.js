@@ -1,7 +1,7 @@
 import { readPause, readReminder } from './schedule.js';
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, RETENTION_OPTIONS, SCHEMA_VERSION } from './constants.js';
 import { validDay } from './utils.js';
-import { checkSettings, object, validActivity } from './validation.js';
+import { checkSettings, object, readVisit, validActivity } from './validation.js';
 export const HISTORY_PREFIX = 'rules:';
 export const historyKey = key => HISTORY_PREFIX + key;
 export const DAY_PREFIX = 'day:';
@@ -75,7 +75,7 @@ export function normalizeState(raw) {
   if (!state.categories.some(c => c.id === 'uncategorized')) state.categories.push({
     ...DEFAULT_CATEGORIES.at(-1)
   });
-  for (const name of ['domainCategories', 'snoozes', 'notifiedToday', 'resume']) {
+  for (const name of ['domainCategories', 'snoozes', 'notifiedToday']) {
     if (object(raw[name])) state[name] = raw[name];
   }
   state.days = object(raw.days) ? {
@@ -92,13 +92,12 @@ export function normalizeState(raw) {
   }
   if (Array.isArray(raw.recentSessions)) state.recentSessions = raw.recentSessions.filter(r => object(r) && validActivity(r.domain));
   if (Array.isArray(raw.limits)) state.limits = raw.limits.filter(l => object(l) && l.id && l.target);
-  if (object(raw.activeSession) && validActivity(raw.activeSession.domain) &&
-      Number.isFinite(raw.activeSession.lastCheckpointTime)) {
-    const {
-      url,
-      ...session
-    } = raw.activeSession;
-    state.activeSession = session;
+  state.activeSession = readVisit(raw.activeSession);
+  if (object(raw.resume)) {
+    for (const [key, value] of Object.entries(raw.resume)) {
+      const visit = readVisit(value);
+      if (visit?.domain === key) state.resume[key] = visit;
+    }
   }
   if (object(raw.diagnostics)) Object.assign(state.diagnostics, raw.diagnostics);
   if (!Array.isArray(state.diagnostics.errors)) state.diagnostics.errors = [];
@@ -192,29 +191,20 @@ export const setExclusion = (domain, enabled) => change('EXCLUSION', {
   domain,
   enabled
 });
-export const upsertCategory = (category, editing) => change('CATEGORY', {
-  category,
-  editing
+export const upsertCategory = (category, editing, expected) => change('CATEGORY', {
+  category, editing, expected
 });
-export const deleteCategory = id => change('DELETE_CATEGORY', {
-  id
-});
+export const deleteCategory = (id, expected) => change('DELETE_CATEGORY', { id, expected });
 export const setDomainCategory = (domain, categoryId) => change('ASSIGN', {
   domain,
   categoryId
 });
 export const resetDomainCategories = () => change('RESET_ASSIGNMENTS');
-export const upsertLimit = (limit, editing = false) => change('LIMIT', {
-  limit,
-  editing
+export const upsertLimit = (limit, editing = false, expected) => change('LIMIT', {
+  limit, editing, expected
 });
-export const toggleLimit = (id, enabled) => change('ENABLE_LIMIT', {
-  id,
-  enabled
-});
-export const deleteLimit = id => change('DELETE_LIMIT', {
-  id
-});
+export const toggleLimit = (id, enabled, expected) => change('ENABLE_LIMIT', { id, enabled, expected });
+export const deleteLimit = (id, expected) => change('DELETE_LIMIT', { id, expected });
 export const importAllData = (payload, mode = 'merge') => change('RESTORE', {
   payload,
   mode

@@ -80,6 +80,7 @@ function openCategoryModal(ctx, existing = null) {
           onClick: () => {
             color = hex;
             renderColors();
+            colorRow.querySelector('[aria-pressed=true]')?.focus();
           },
         })
       );
@@ -102,6 +103,7 @@ function openCategoryModal(ctx, existing = null) {
             onClick: () => {
               iconName = ic;
               renderIcons();
+              iconRow.querySelector('[aria-pressed=true]')?.focus();
             },
           },
           createIcon(ic, 18)
@@ -111,21 +113,41 @@ function openCategoryModal(ctx, existing = null) {
   };
   renderIcons();
 
+  const errorText = el('div', {
+    id: 'category-error', className: 'field-hint hidden', role: 'alert',
+    style: { color: 'var(--md-sys-color-error)' }
+  });
   const body = el(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: '16px' } },
     el('div', { className: 'field-group' }, el('label', { className: 'field-label' }, 'Category name'), nameInput),
     el('div', { className: 'field-group' }, el('label', { className: 'field-label' }, 'Accent color'), colorRow),
-    el('div', { className: 'field-group' }, el('label', { className: 'field-label' }, 'Icon'), iconRow)
+    el('div', { className: 'field-group' }, el('label', { className: 'field-label' }, 'Icon'), iconRow),
+    errorText
   );
 
   const onSave = async () => {
     const cleanName = nameInput.value.trim();
     if (!cleanName) {
+      errorText.textContent = 'Enter a category name.';
+      errorText.classList.remove('hidden');
+      nameInput.setAttribute('aria-invalid', 'true');
+      nameInput.setAttribute('aria-describedby', 'category-error');
       nameInput.focus();
       return;
     }
-    await upsertCategory({id:existing?.id || generateId('cat'),name:cleanName,color,icon:iconName},Boolean(existing));
+    nameInput.removeAttribute('aria-invalid');
+    nameInput.removeAttribute('aria-describedby');
+    try {
+      await upsertCategory({
+        id: existing?.id || generateId('cat'), name: cleanName, color, icon: iconName
+      }, Boolean(existing), existing);
+    } catch (error) {
+      if (!errorText.isConnected) throw error;
+      errorText.textContent = error.message;
+      errorText.classList.remove('hidden');
+      return;
+    }
     ctx.closeModal();
     ctx.showToast(existing ? 'Category updated' : 'Category created');
     await ctx.refresh(true);
@@ -238,7 +260,7 @@ export async function renderCategoriesView(root, ctx) {
           'button',
           {
             className: 'm3-icon-btn m3-icon-btn-sm',
-            title: 'Edit category',
+            title: 'Edit category', 'aria-label': `Edit category for ${cat.name}`,
             onClick: (e) => {
               e.stopPropagation();
               openCategoryModal(ctx, cat);
@@ -253,7 +275,7 @@ export async function renderCategoriesView(root, ctx) {
             'button',
             {
               className: 'm3-icon-btn m3-icon-btn-sm',
-              title: 'Delete category',
+              title: 'Delete category', 'aria-label': `Delete category for ${cat.name}`,
               onClick: async (e) => {
                 e.stopPropagation();
                 const ok = await ctx.confirmDialog({
@@ -263,7 +285,7 @@ export async function renderCategoriesView(root, ctx) {
                   danger: true,
                 });
                 if (ok) {
-                  await deleteCategory(cat.id);
+                  await deleteCategory(cat.id, cat);
                   if (filterCatId === cat.id) filterCatId = 'all';
                   ctx.showToast('Category removed');
                   await ctx.refresh(true);

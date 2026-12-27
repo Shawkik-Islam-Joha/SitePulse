@@ -270,6 +270,29 @@ try {
   await dialog.getByLabel('Minutes').fill('15');
   await button(dialog,'Add Limit').click();
   await dialog.waitFor({state:'hidden'});
+  // Keep two real editors open against one saved rule. The second save
+  // must preserve the first and report the conflict inside its own dialog.
+  const other = await context.newPage();
+  try {
+    await other.goto(dash + '#limits');
+    const editor = other.getByRole('dialog');
+    await other.getByRole('button',{name:/^Edit limit for /}).click();
+    await editor.getByLabel('Minutes').fill('25');
+    await view.bringToFront();
+    await view.getByRole('button',{name:/^Edit limit for /}).click();
+    await dialog.getByLabel('Minutes').fill('20');
+    await button(dialog,'Save Changes').click();
+    await dialog.waitFor({state:'hidden'});
+    await other.bringToFront();
+    await button(editor,'Save Changes').click();
+    await editor.getByRole('alert').filter({hasText:/changed/i}).waitFor();
+    assert.equal(await editor.getByLabel('Minutes').inputValue(), '25');
+    assert.equal((await saved()).limits[0].limitMs, 20 * 60000);
+    console.log('PASS two open editors, stale save rejected with an accessible error');
+  } finally {
+    await other.close();
+    await view.bringToFront();
+  }
   await button(view,'Limit history').click();
   await dialog.getByText('example.test',{exact:true}).waitFor();
   await view.keyboard.press('Escape');

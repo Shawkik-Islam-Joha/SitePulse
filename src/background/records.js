@@ -15,6 +15,23 @@ function cleanBuckets(input) {
   return out;
 }
 
+// A classification edit changes category totals, never the recorded visits,
+// hourly counts or past limit snapshots. Parent overrides can affect subdomains.
+export function reclassify(state, changedDays) {
+  const ids = idsOf(state);
+  for (const [date, day] of Object.entries(state.days)) {
+    const totals = {};
+    for (const [host, site] of Object.entries(day.sites || {})) {
+      const id = resolveCategoryId(host, state.domainCategories, ids);
+      totals[id] = (totals[id] || 0) + amount(site?.ms);
+    }
+    if (Object.keys(totals).length === Object.keys(day.categories || {}).length &&
+        Object.keys(totals).every(id => day.categories?.[id] === totals[id])) continue;
+    day.categories = totals;
+    changedDays?.add(date);
+  }
+}
+
 // Preserve a known duration even when its hourly breakdown is incomplete.
 // Diagnostics flags residual gaps. Unknown time must not be invented at midnight.
 export function rebuild(state) {

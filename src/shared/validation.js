@@ -15,6 +15,20 @@ function requireValue(ok, msg) {
   if (!ok) throw new Error(msg);
 }
 
+// Checkpoints are transient. If incomplete, start a new visit instead of
+// letting an invalid counter or session ID contaminate permanent history.
+export function readVisit(value) {
+  if (!object(value) || value.pausedReason) return null;
+  const { tabId, windowId, domain, sessionId, dayKey, sessionStart,
+    sessionAccumMs, lastCheckpointTime } = value;
+  if (!integer(tabId) || !integer(windowId) || !validActivity(domain) ||
+      !safeId(sessionId) || !validDay(dayKey) || !integer(sessionStart) ||
+      !integer(sessionAccumMs) || !integer(lastCheckpointTime) ||
+      lastCheckpointTime > 8640000000000000 ||
+      sessionAccumMs > lastCheckpointTime - sessionStart) return null;
+  return { tabId, windowId, domain, sessionId, sessionStart, dayKey, sessionAccumMs, lastCheckpointTime };
+}
+
 export function checkSettings(input) {
   requireValue(object(input), 'Missing settings.');
   const settings = {};
@@ -58,6 +72,17 @@ export function checkLimit(l, categoryIds) {
     warnPercent: l.warnPercent,
     daysOfWeek: [...new Set(l.daysOfWeek)].sort()
   };
+}
+
+// An empty schedule means every day. Use the same rule for edits and
+// imports, including disabled limits that could later be turned back on.
+export function claimSchedule(taken, limit) {
+  const key = limit.type + ':' + limit.target;
+  const mask = limit.daysOfWeek?.length
+    ? limit.daysOfWeek.reduce((bits, day) => bits | (1 << day), 0) : 0b1111111;
+  const prior = taken.get(key) || 0;
+  taken.set(key, prior | mask);
+  return (prior & mask) === 0;
 }
 
 function buckets(input) {
@@ -112,6 +137,10 @@ export function readBackup(input) {
   requireValue(ids.size === categories.length && [...builtin].every(id => ids.has(id)), 'Missing or duplicate categories.');
   const limits = input.limits.map(l => checkLimit(l, ids));
   requireValue(new Set(limits.map(l => l.id)).size === limits.length, 'Duplicate limit IDs.');
+  const schedules = new Map();
+  for (const limit of limits) {
+    requireValue(claimSchedule(schedules, limit), 'Backup contains overlapping limits for the same target.');
+  }
   const domainCategories = {};
   for (const [host, id] of Object.entries(input.domainCategories)) {
     requireValue(validHost(host) && ids.has(id), 'Invalid website assignment.');
@@ -145,6 +174,7 @@ export function readBackup(input) {
   }
   const recentSessions = input.recentSessions.map(r => {
     requireValue(object(r) && safeId(r.id) && validActivity(r.domain) && validDay(r.dayKey) && integer(r.durationMs) && integer(r.startTime) && integer(r.endTime) && r.endTime >= r.startTime && r.endTime <= 8640000000000000 && days[r.dayKey]?.sites[r.domain], 'Invalid recent session.');
+    requireValue(r.durationMs <= r.endTime - r.startTime, 'Session duration exceeds its elapsed time.');
     return {
       id: r.id,
       domain: r.domain,

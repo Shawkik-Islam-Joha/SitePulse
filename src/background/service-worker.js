@@ -23,7 +23,7 @@ function serialize(work) {
 
 async function ensureHeartbeat() {
   try {
-    if (!(await chrome.alarms.get(HEARTBEAT_ALARM_NAME))) {
+    if ((await chrome.alarms.get(HEARTBEAT_ALARM_NAME))?.periodInMinutes !== 0.5) {
       await chrome.alarms.create(HEARTBEAT_ALARM_NAME, {
         periodInMinutes: 0.5
       });
@@ -55,7 +55,7 @@ async function failure(error) {
   const reason = String(error?.message || '');
   let message = 'Tracking interrupted. Check storage space and browser permissions in Fix Problems.';
   if (/legacy/i.test(reason)) {
-    message = 'Upgrade paused. Back up the original data and review conflicting or malformed site records.';
+    message = 'Upgrade paused. The saved data could not be migrated safely. Keep the original profile and check your backup before retrying.';
   } else if (/newer/i.test(reason)) {
     message = 'Newer data detected. Update SitePulse before continuing.';
   } else if (/quota/i.test(reason)) {
@@ -175,7 +175,7 @@ async function notifyBackup() {
 }
 
 async function sync(reason, now, msg = null) {
-  const archiveEdit = fullRead.has(msg?.type) && msg.type !== 'RETENTION_APPLY';
+  const categoryEdit = ['ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY'].includes(msg?.type);
   let all = fullRead.has(msg?.type);
   let state = all ? await getState() : await readWorkingSet(now);
   if (!all && retentionDue(state, now)) {
@@ -184,7 +184,8 @@ async function sync(reason, now, msg = null) {
   }
   const previousKeys = all ? Object.keys(state.days) : [];
   const previousHistory = all ? Object.keys(state.limitHistory) : [];
-  const touched = all && !archiveEdit ? new Set([getDayKey(now)]) : null;
+  const partial = categoryEdit || msg?.type === 'RETENTION_APPLY' || !fullRead.has(msg?.type);
+  const touched = all && partial ? new Set([getDayKey(now)]) : null;
   const fresh = reason === 'startup' || reason === 'installed' || invalidateClock;
   const expired = state.paused && now >= state.paused.until;
   if (expired) {
@@ -218,14 +219,17 @@ async function sync(reason, now, msg = null) {
     recordRules(state, startedAt);
   }
   const ruleEdit = ['LIMIT', 'ENABLE_LIMIT', 'DELETE_LIMIT'].includes(msg?.type);
-  const recategorized = ['ASSIGN', 'RESET_ASSIGNMENTS', 'DELETE_CATEGORY', 'RESTORE'].includes(msg?.type);
+  // Categories change historical day totals, but only checkpoint dates
+  // can receive new or updated rule snapshots.
+  const touchedHistory = categoryEdit ? new Set(touched) : touched;
+  const recategorized = categoryEdit || msg?.type === 'RESTORE';
   if (!discard && !clearingFiles && msg?.type !== 'FORGET_SITE') recordRules(state, now, { priorUsage });
   let result = {};
   if (msg) {
     try {
       result = msg.type === 'RETENTION_APPLY'
         ? await approveRetention(state, msg, now)
-        : applyCommand(state, msg, now);
+        : applyCommand(state, msg, now, touched);
       if (['CLEAR_FILES', 'CLEAR_HISTORY', 'RESET_ALL', 'RESTORE', 'FORGET_SITE'].includes(msg.type)) {
         await session.remove('retentionReview');
       }
@@ -264,7 +268,8 @@ async function sync(reason, now, msg = null) {
     configuration: Boolean(msg || expired || notify),
     previousKeys,
     previousHistory,
-    touched
+    touched,
+    touchedHistory
   };
   const disabledFile = key => isLocalFile(key) && !fileEnabled(state.settings, key);
   if (disabledFile(state.activeSession?.domain)) state.activeSession = null;
@@ -296,7 +301,7 @@ async function sync(reason, now, msg = null) {
       });
     } else await commit(state, commitOptions);
   }
-  if (fresh || msg || expired || reason === 'heartbeat' || reason === 'resume') {
+  if (fresh || msg || expired || reason === 'flush' || reason === 'heartbeat' || reason === 'resume') {
     await syncPauseAlarm(state.paused);
   }
   if (notify) await notifyBackup();
@@ -382,6 +387,9 @@ async function handle(m, sender, now) {
       await cancelReview(m.token);
       return { ok: true };
     case 'FLUSH_NOW':
+      // A popup or dashboard can open while this worker is still warm but
+      // its alarm has disappeared. Repair without resetting the active visit.
+      await ensureHeartbeat();
       return sync('flush', now);
     case 'RUN_DIAGNOSTICS':
       return diagnostics();

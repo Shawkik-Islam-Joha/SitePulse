@@ -297,7 +297,7 @@ function renderLimitsTab() {
           'aria-checked': String(Boolean(limit.enabled)),
           'aria-label': `Toggle limit for ${label}`,
           onClick: async () => {
-            await toggleLimit(limit.id, !limit.enabled);
+            await toggleLimit(limit.id, !limit.enabled, limit);
             await refresh();
           },
         },

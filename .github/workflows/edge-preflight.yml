@@ -1,7 +1,7 @@
 name: Edge store preflight
 on:
   push:
-    branches: [main, release/v1.4.0]
+    branches: [main, dev/v1.5.0]
     paths:
       - "manifest.json"
       - "src/**"

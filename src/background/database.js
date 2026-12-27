@@ -4,9 +4,9 @@ import { forgetRuleHistory } from './history.js';
 import { cutoffFor } from './retention.js';
 import { SCHEMA_VERSION, MAX_RECENT_SESSIONS } from '../shared/constants.js';
 import { createDefaultState, dayKey, DAY_PREFIX, historyKey, HISTORY_PREFIX, normalizeState } from '../shared/storage.js';
-import { checkSettings, checkCategory, checkLimit, readBackup, validHost, validActivity, object } from '../shared/validation.js';
+import { claimSchedule, checkSettings, checkCategory, checkLimit, readBackup, validHost, validActivity, object } from '../shared/validation.js';
 import { getDayKey, isDomainExcluded, normalizeDomainInput, recapYear, validDay } from '../shared/utils.js';
-import { idsOf, rebuild } from './records.js';
+import { idsOf, rebuild, reclassify } from './records.js';
 const runtime = ['activeSession', 'resume', 'diagnostics', 'recentSessions', 'notifiedToday', 'snoozes'];
 const config = ['paused', 'backupReminder', 'dismissedRecapYear', 'retention', 'settings', 'categories', 'limits', 'domainCategories'];
 export const writes = new Set(['PAUSE_TRACKING', 'END_PAUSE', 'BACKUP_REMINDER', 'FILE_TYPE', 'CLEAR_FILES',
@@ -28,7 +28,8 @@ export async function commit(state, {
   configuration = false,
   previousKeys = [],
   previousHistory = [],
-  touched = null
+  touched = null,
+  touchedHistory = touched
 } = {}) {
   const patch = {};
   for (const k of runtime) patch[k] = state[k];
@@ -44,12 +45,12 @@ export async function commit(state, {
     for (const key of previousKeys) if (!state.days[key]) patch[dayKey(key)] = null;
     for (const key of previousHistory) if (!state.limitHistory[key]) patch[historyKey(key)] = null;
   }
-  // A daily retention scan only needs to write changed days and tombstones.
+  // Partial archive operations only write changed dates and tombstones.
   for (const [key, value] of Object.entries(state.days)) {
     if (!touched || touched.has(key)) patch[dayKey(key)] = value;
   }
   for (const [key, value] of Object.entries(state.limitHistory)) {
-    if (!touched || touched.has(key)) patch[historyKey(key)] = value;
+    if (!touchedHistory || touchedHistory.has(key)) patch[historyKey(key)] = value;
   }
   await chrome.storage.local.set(patch);
   const obsolete = Object.keys(patch).filter(k => (k.startsWith(DAY_PREFIX) || k.startsWith(HISTORY_PREFIX)) && patch[k] === null);
@@ -62,8 +63,18 @@ export async function prepare() {
   } = await chrome.storage.local.get('schemaVersion');
   if (schemaVersion > SCHEMA_VERSION) throw new Error('Newer SitePulse data detected. Update the extension.');
   if (schemaVersion === SCHEMA_VERSION) return;
+  // Never interpret a corrupt version marker as an empty v1 installation.
+  if (schemaVersion !== undefined && schemaVersion !== 1 && schemaVersion !== 2) {
+    throw new Error('Invalid legacy schema marker.');
+  }
   if (schemaVersion === 2) {
-    // 1.1 already uses day shards. Leave them in place. No retention or backfill.
+    // 1.1 already uses day shards. Never advance the marker over a
+    // leftover monolithic archive or preferences we cannot read.
+    const { days, settings } = await chrome.storage.local.get(['days', 'settings']);
+    if (days !== undefined && (!object(days) || Object.keys(days).length)) {
+      throw new Error('Conflicting legacy archive.');
+    }
+    if (settings !== undefined) checkSettings(settings);
     await chrome.storage.local.set({
       schemaVersion: SCHEMA_VERSION,
       retention: createDefaultState().retention,
@@ -73,12 +84,20 @@ export async function prepare() {
     return;
   }
   const raw = await chrome.storage.local.get(null);
-  if (object(raw.settings)) {
-    raw.settings.excludedDomains = Array.isArray(raw.settings.excludedDomains) ? raw.settings.excludedDomains.map(normalizeDomainInput).filter(Boolean) : [];
+  if (raw.days !== undefined && !object(raw.days)) throw new Error('Invalid legacy archive.');
+  if (raw.settings !== undefined && !object(raw.settings)) throw new Error('Invalid legacy settings.');
+  // Silently dropping an exclusion could resume tracking a private site.
+  if (raw.settings?.excludedDomains !== undefined) {
+    const list = raw.settings.excludedDomains;
+    if (!Array.isArray(list)) throw new Error('Invalid legacy exclusion list.');
+    const normalized = list.map(normalizeDomainInput);
+    if (normalized.some(host => !host)) throw new Error('Invalid legacy exclusion.');
+    raw.settings.excludedDomains = normalized;
   }
   // A normal v1 upgrade must not silently discard a site with a noncanonical name.
   // Normalize unambiguous legacy names, but leave conflicting records untouched on disk.
   for (const [date, day] of Object.entries(raw.days || {})) {
+    if (raw[dayKey(date)] != null) throw new Error('Conflicting legacy day records.');
     if (!validDay(date) || !object(day?.sites)) throw new Error('Invalid legacy history.');
     for (const [oldName, entry] of Object.entries(day.sites)) {
       const host = normalizeDomainInput(oldName);
@@ -134,8 +153,10 @@ function restore(state, msg, now) {
   const categoryIds = idsOf(state);
   for (const c of source.categories) if (!categoryIds.has(c.id)) state.categories.push(c);
   const limitIds = new Set(state.limits.map(l => l.id));
+  const schedules = new Map();
+  for (const l of state.limits) claimSchedule(schedules, l);
   for (const l of source.limits) {
-    if (!limitIds.has(l.id) && !state.limits.some(t => t.type === l.type && t.target === l.target && (!t.daysOfWeek?.length || !l.daysOfWeek.length || t.daysOfWeek.some(d => l.daysOfWeek.includes(d))))) state.limits.push(l);
+    if (!limitIds.has(l.id) && claimSchedule(schedules, l)) state.limits.push(l);
   }
   state.domainCategories = {
     ...source.domainCategories,
@@ -192,7 +213,18 @@ function resetRuleState(s, id) {
 const stale = () => {
   throw new Error('This item has changed. Reopen it and try again.');
 };
-export function applyCommand(s, m, now = Date.now()) {
+// Compare validated fields in a stable order, not raw storage key order.
+// Independent changes to the enabled switch survive a form save.
+function checkOriginal(current, expected, validate, preserveToggle = false) {
+  if (expected === undefined) return; // Commands from earlier extension pages.
+  if (!current || !object(expected)) stale();
+  const before = validate(expected);
+  const live = validate(current);
+  if (preserveToggle) before.enabled = live.enabled;
+  if (JSON.stringify(before) !== JSON.stringify(live)) stale();
+}
+
+export function applyCommand(s, m, now = Date.now(), changedDays = null) {
   const ids = idsOf(s);
   switch (m.type) {
     case 'PAUSE_TRACKING': {
@@ -269,7 +301,10 @@ export function applyCommand(s, m, now = Date.now()) {
         const item = checkLimit(m.limit, ids);
         const i = s.limits.findIndex(l => l.id === item.id);
         if (i >= 0 !== Boolean(m.editing)) stale();
-        if (s.limits.some(l => l.id !== item.id && l.type === item.type && l.target === item.target && (!item.daysOfWeek.length || !l.daysOfWeek?.length || item.daysOfWeek.some(d => l.daysOfWeek.includes(d))))) {
+        if (i >= 0) checkOriginal(s.limits[i], m.expected, l => checkLimit(l, ids), true);
+        const schedules = new Map();
+        for (const l of s.limits) if (l.id !== item.id) claimSchedule(schedules, l);
+        if (!claimSchedule(schedules, item)) {
           throw new Error('That target already has a limit on one or more selected days. Edit it or choose different days.');
         }
         if (i < 0) s.limits.push(item);
@@ -286,11 +321,13 @@ export function applyCommand(s, m, now = Date.now()) {
       {
         const l = s.limits.find(l => l.id === m.id);
         if (!l) stale();
+        checkOriginal(l, m.expected, item => checkLimit(item, ids));
         if (m.type === 'DELETE_LIMIT') {
           s.limits = s.limits.filter(item => item !== l);
           resetRuleState(s, m.id);
         } else {
-          l.enabled = Boolean(m.enabled);
+          if (typeof m.enabled !== 'boolean') throw new Error('Invalid limit switch value.');
+          l.enabled = m.enabled;
           delete s.snoozes[m.id];
         }
         break;
@@ -300,13 +337,16 @@ export function applyCommand(s, m, now = Date.now()) {
         const cat = checkCategory(m.category);
         const i = s.categories.findIndex(c => c.id === cat.id);
         if (i >= 0 !== Boolean(m.editing)) stale();
+        if (i >= 0) checkOriginal(s.categories[i], m.expected, checkCategory);
         if (i >= 0) s.categories[i] = cat;
         else s.categories.push(cat);
         break;
       }
     case 'DELETE_CATEGORY':
       {
-        if (!s.categories.some(c => c.id === m.id && !c.builtin)) stale();
+        const category = s.categories.find(c => c.id === m.id && !c.builtin);
+        if (!category) stale();
+        checkOriginal(category, m.expected, checkCategory);
         s.categories = s.categories.filter(c => c.id !== m.id);
         for (const [key, id] of Object.entries(s.domainCategories)) if (id === m.id) delete s.domainCategories[key];
         s.limits = s.limits.filter(l => {
@@ -314,18 +354,18 @@ export function applyCommand(s, m, now = Date.now()) {
           resetRuleState(s, l.id);
           return false;
         });
-        rebuild(s);
+        reclassify(s, changedDays);
         break;
       }
     case 'ASSIGN':
       if (!validHost(m.domain)) throw new Error('Invalid site.');
       if (m.categoryId === '__auto__') delete s.domainCategories[m.domain];
       else if (ids.has(m.categoryId)) s.domainCategories[m.domain] = m.categoryId;else stale();
-      rebuild(s);
+      reclassify(s, changedDays);
       break;
     case 'RESET_ASSIGNMENTS':
       s.domainCategories = {};
-      rebuild(s);
+      reclassify(s, changedDays);
       break;
     case 'RESTORE':
       return restore(s, m, now);

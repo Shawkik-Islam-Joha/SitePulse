@@ -84,6 +84,8 @@ function openLimitModal(ctx, existing = null) {
 
   const targetContainer = el('div', { className: 'field-group' });
   const renderTargetInput = () => {
+    typeSiteBtn.setAttribute('aria-pressed', String(type === 'site'));
+    typeCatBtn.setAttribute('aria-pressed', String(type === 'category'));
     while (targetContainer.firstChild) targetContainer.firstChild.remove();
     if (type === 'site') {
       targetContainer.appendChild(el('label', { className: 'field-label' }, 'Website domain'));
@@ -205,16 +207,23 @@ function openLimitModal(ctx, existing = null) {
       return;
     }
 
-    await upsertLimit({
-      id: existing?.id || generateId('lim'),
-      type,
-      target,
-      limitMs: totalMs,
-      enabled: existing ? existing.enabled : true,
-      strict,
-      warnPercent: Number(warnSelect.value),
-      daysOfWeek: Array.from(selectedDays).sort((a, b) => a - b),
-    }, Boolean(existing));
+    try {
+      await upsertLimit({
+        id: existing?.id || generateId('lim'),
+        type,
+        target,
+        limitMs: totalMs,
+        enabled: existing ? existing.enabled : true,
+        strict,
+        warnPercent: Number(warnSelect.value),
+        daysOfWeek: Array.from(selectedDays).sort((a, b) => a - b),
+      }, Boolean(existing), existing);
+    } catch (error) {
+      if (!errorText.isConnected) throw error;
+      errorText.textContent = error.message;
+      errorText.classList.remove('hidden');
+      return;
+    }
 
     ctx.closeModal();
     ctx.showToast(existing ? 'Limit updated' : 'Daily limit added');
@@ -364,7 +373,7 @@ export async function renderLimitsView(root, ctx) {
         'aria-checked': String(Boolean(limit.enabled)),
         'aria-label': `Toggle ${displayName} limit`,
         onClick: async () => {
-          await toggleLimit(limit.id,!limit.enabled);
+          await toggleLimit(limit.id, !limit.enabled, limit);
           ctx.showToast(!limit.enabled ? `Enabled limit for ${displayName}` : `Paused limit for ${displayName}`);
           await ctx.refresh(true);
         },
@@ -444,7 +453,7 @@ export async function renderLimitsView(root, ctx) {
               'button',
               {
                 className: 'm3-icon-btn m3-icon-btn-sm',
-                title: 'Edit limit',
+                title: 'Edit limit', 'aria-label': `Edit limit for ${displayName}`,
                 onClick: () => openLimitModal(ctx, limit),
               },
               createIcon('edit', 17)
@@ -453,7 +462,7 @@ export async function renderLimitsView(root, ctx) {
               'button',
               {
                 className: 'm3-icon-btn m3-icon-btn-sm',
-                title: 'Delete limit',
+                title: 'Delete limit', 'aria-label': `Delete limit for ${displayName}`,
                 onClick: async () => {
                   const ok = await ctx.confirmDialog({
                     title: 'Delete usage limit?',
@@ -462,7 +471,7 @@ export async function renderLimitsView(root, ctx) {
                     danger: true,
                   });
                   if (ok) {
-                    await deleteLimit(limit.id);
+                    await deleteLimit(limit.id, limit);
                     ctx.showToast('Limit deleted');
                     await ctx.refresh(true);
                   }
