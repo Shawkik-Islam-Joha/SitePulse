@@ -145,6 +145,9 @@ export async function checkQuickActions({view,context,base,localSite,saved,edge}
     assert.equal(await stats.getByLabel('Date range preset').inputValue(),'day');
     await stats.close();
     console.log('PASS popup keyboard navigation, unsupported tab, one-click resume and today shortcut');
+  } catch (error) {
+    if (!page.isClosed()) console.log('Popup controls',await page.locator('body').innerText().catch(()=>''));
+    throw error;
   } finally {
     await fixture.close();
     if (!page.isClosed()) await page.close();

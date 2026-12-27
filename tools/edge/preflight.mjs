@@ -492,7 +492,15 @@ try {
   await button(view,'Add websites').waitFor();
   assert.equal((await saved()).blocking.rules.length,0);
   console.log('PASS popup quick start, cross-tab timer sync, overnight schedule editing and rule deletion');
-  await checkQuickActions({view,context,base,localSite,saved,edge});
+  // Collect both UI results even if one of the independent workflows fails.
+  let quickError;
+  try {
+    await checkQuickActions({view,context,base,localSite,saved,edge});
+  } catch (error) {
+    quickError = error;
+    console.log('Quick Actions failed',error);
+    await view.bringToFront();
+  }
   // All captures use a synthetic dataset. No browsing profile is reused.
   await view.evaluate(sampleHistory);
   await view.goto(dash+'#overview');
@@ -526,6 +534,7 @@ try {
   await shot(view,'02-site-details');
   await view.keyboard.press('Escape');
   await checkLayout({view,context,dash,shot,saved});
+  if (quickError) throw quickError;
   await nav('Usage Limits');
   await shot(view,'03-limits');
   await nav('Categories');

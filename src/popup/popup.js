@@ -198,7 +198,7 @@ function renderLiveBanner() {
   if (!state.settings.trackingEnabled) {
     dom.liveBanner.classList.remove('hidden');
     dom.liveBanner.classList.add('paused');
-    dom.liveBanner.appendChild(
+    dom.liveBanner.append(
       el('div', { className: 'live-banner-left' }, el('span', { className: 'live-dot' }), 'Tracking paused'),
       el('button',{type:'button',className:'quick-resume',onClick:async()=>{
         await quickResume();
