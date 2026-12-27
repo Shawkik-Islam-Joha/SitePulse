@@ -41,12 +41,20 @@ export async function checkLayout({view,context,dash,shot,saved}) {
   assert.deepEqual(current.dashboard.hidden,['chart','sites']);
   const backup = await view.evaluate(async()=>(await import('/src/shared/storage.js')).exportAllData());
   assert.deepEqual(backup.dashboard,current.dashboard);
-  const today = await view.evaluate(async()=>(await import('/src/shared/utils.js')).getDayKey());
+  // Use a completed day so ongoing tracking cannot change the test case.
+  const linkedDay = await view.evaluate(async()=>{
+    const {getDayKey,addDays} = await import('/src/shared/utils.js');
+    return addDays(getDayKey(),-1);
+  });
+  assert.ok(current['day:'+linkedDay]?.sites?.['github.com']);
   const linked = await context.newPage();
-  await linked.goto(dash+'#overview?day='+today+'&site=github.com');
-  await linked.getByRole('dialog',{name:'Website Details'}).waitFor();
-  assert.equal(await linked.getByLabel('Date range preset').inputValue(),'day');
-  await linked.close();
+  try {
+    await linked.goto(dash+'#overview?day='+linkedDay+'&site=github.com');
+    await linked.getByRole('dialog',{name:'Website Details'}).waitFor();
+    assert.equal(await linked.getByLabel('Date range preset').inputValue(),'day');
+  } finally {
+    await linked.close();
+  }
   await view.bringToFront();
   console.log('PASS keyboard widget order, compact layout, date and chart defaults, backup and deep links with hidden widgets');
 
@@ -109,10 +117,13 @@ export async function checkQuickActions({view,context,base,localSite,saved,edge}
     assert.equal(limits.length,1);
     assert.equal(limits[0].limitMs,17*60000);
     await press('Exclude from tracking');
-    await press('Cancel',editor);
-    await waitSaved();
+    // Cancel and immediately open a new action before the queued close event.
+    await button(editor,'Cancel').evaluate(n=>{
+      n.click();
+      if (document.querySelector('.quick-dialog')) throw Error('Cancelled dialog still mounted');
+      document.querySelector('[aria-label="Exclude from tracking"]').click();
+    });
     assert.ok(!(await saved()).settings.excludedDomains.includes('127.0.0.1'));
-    await press('Exclude from tracking');
     await press('Exclude website',editor);
     await waitSaved();
     await button(page,'Remove exclusion').waitFor();

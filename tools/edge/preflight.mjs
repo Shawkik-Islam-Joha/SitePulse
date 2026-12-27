@@ -502,6 +502,9 @@ try {
     await view.bringToFront();
   }
   // All captures use a synthetic dataset. No browsing profile is reused.
+  // Drain tab-close activity before replacing the extension's day records.
+  await view.bringToFront();
+  assert.ok((await flushTab()).ok);
   await view.evaluate(sampleHistory);
   await view.goto(dash+'#overview');
   await view.reload();

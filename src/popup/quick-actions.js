@@ -7,7 +7,9 @@ const button = (style, label, onClick) => el('button',{
 },label);
 
 function siteDialog(site, action, state, openDashboard, saved) {
-  if (document.querySelector('.quick-dialog')) return;
+  const previous = document.querySelector('.quick-dialog');
+  if (previous?.open) return;
+  previous?.remove();
   const config = {
     limit:['Set a daily limit','Save limit','limits','All limits'],
     block:['Block website','Save block','blocking','All rules'],
@@ -40,7 +42,7 @@ function siteDialog(site, action, state, openDashboard, saved) {
   }
   const error = el('div',{role:'alert',className:'quick-error hidden',tabindex:-1});
   const review = button('text',link,()=>openDashboard(route));
-  const cancel = button('tonal','Cancel',()=>dialog.close());
+  const cancel = button('tonal','Cancel',dismiss);
   const submit = el('button',{type:'submit',className:'m3-btn m3-btn-filled m3-btn-sm'},label);
   const form = el('form',null,el('h2',{id:'quick-title'},title),
     el('strong',{className:'quick-domain'},site.domain),details,error,
@@ -60,13 +62,21 @@ function siteDialog(site, action, state, openDashboard, saved) {
       error.focus();
       return;
     }
-    dialog.close();
+    dismiss();
     const messages = {limit:'Daily limit saved', block:'Blocking rule saved',
       exclude:'Tracking exclusion added',include:'Tracking exclusion removed'};
     try { await saved(messages[action]); }
     catch { showFailure(new Error('Saved. Reopen the popup to refresh.')); }
   };
-  dialog.oncancel = event => { if (submit.disabled) event.preventDefault(); };
+  // The browser queues the close event. A second action can arrive before it fires.
+  function dismiss() {
+    dialog.close();
+    dialog.remove();
+  }
+  dialog.oncancel = event => {
+    event.preventDefault();
+    if (!submit.disabled) dismiss();
+  };
   dialog.onclose = () => dialog.remove();
   document.body.append(dialog);
   try { dialog.showModal(); }
