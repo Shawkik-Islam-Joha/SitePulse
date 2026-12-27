@@ -119,8 +119,17 @@ export function normalizeState(raw) {
   return state;
 }
 
-export async function getState() {
-  return normalizeState(await chrome.storage.local.get(null));
+export async function getState(previous) {
+  const raw = await chrome.storage.local.get(null);
+  // An open dashboard refreshes on every active visit. Its immutable policy
+  // is safe to reuse only for the same committed revision. Worker reads and
+  // exports pass no previous state and always validate the stored data.
+  if (raw.blockRevision && raw.blockRevision === previous?.blockRevision &&
+      raw.blocking && !previous.blockError) {
+    delete raw.blocking;
+    return {...normalizeState(raw), blocking:previous.blocking};
+  }
+  return normalizeState(raw);
 }
 
 export async function getDayState(keys) {

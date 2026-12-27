@@ -12,7 +12,7 @@ const field = (label, input) => el('label',{className:'field-group'},el('span',{
 const hint = text => el('p',{className:'focus-copy'},text);
 const options = (values, selected) => el('select',{className:'m3-select'},
   ...Object.entries(values).map(([value,name]) => el('option',{value,selected:value === selected},name)));
-const readList = input => domains(input.value.split(/[\s,;]+/).filter(Boolean));
+const readList = input => domains(input.value.split(/[\r\n,;]+/).map(s=>s.trim()).filter(Boolean));
 const exportList = (name, list) => downloadTextFile('sitepulse-' + name + '.json',
   JSON.stringify(list, null, 2), 'application/json');
 

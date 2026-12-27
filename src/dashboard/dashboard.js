@@ -319,7 +319,7 @@ async function renderCurrentView(scrollTop = false) {
     refresh: async (reRender = true) => {
       if (myToken!==renderToken) return;
       const ticket=++readToken;
-      const latest=await getState();
+      const latest=await getState(state);
       if (ticket!==readToken || myToken!==renderToken) return;
       state=latest;
       applyTheme(state.settings);
@@ -384,7 +384,7 @@ async function renderCurrentView(scrollTop = false) {
 
 async function refreshStateAndView(scrollTop = false, render = true) {
   const ticket=++readToken;
-  const latest=await getState();
+  const latest=await getState(state);
   if (ticket!==readToken) return;
   state=latest;
   applyTheme(state.settings);

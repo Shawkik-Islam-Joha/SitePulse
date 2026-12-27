@@ -6,7 +6,7 @@ import { HEARTBEAT_ALARM_NAME, SCHEMA_VERSION } from '../../src/shared/constants
 import { FOCUS_ALARM } from '../../src/shared/focus.js';
 import { SCHEDULE_ALARM } from '../../src/shared/blocking.js';
 import { PAUSE_ALARM } from '../../src/shared/schedule.js';
-import { createDefaultState, createEmptyDay, dayKey, exportAllData, historyKey,
+import { createDefaultState, createEmptyDay, dayKey, exportAllData, getState, historyKey,
   importAllData, upsertLimit, upsertCategory, deleteCategory, deleteLimit, toggleLimit } from '../../src/shared/storage.js';
 import { addDays, getDayKey } from '../../src/shared/utils.js';
 import { readBackup } from '../../src/shared/validation.js';
@@ -468,4 +468,35 @@ test('Category blocking follows assignment changes and cleans up on category del
   await deleteCategory(category.id,category);
   assert.ok((await p.block()).expired);
   assert.equal(p.local.blocking.rules.length,0);
+});
+
+test('Queued URL updates cannot erase a newer block page in the same tab', async t => {
+  const p = await profile(t);
+  p.tab.url = 'https://allowed.test/';
+  await p.send(policy([rule]));
+  p.tab.url = 'https://sample.test/landing';
+  const active = structuredClone(p.tab);
+  // Two committed URLs from a redirect chain may arrive before the worker
+  // finishes its first storage write. The latest page owns the receipt.
+  await Promise.all(['https://sample.test/first',active.url].map(url=>
+    chrome.tabs.onUpdated.fire(p.tab.id,{url},active)));
+  assert.match(p.tab.url,interstitial);
+  assert.equal((await p.block()).ok,true);
+  p.tab.url = 'https://allowed.test/';
+  await chrome.tabs.onUpdated.fire(p.tab.id,{url:p.tab.url},p.tab);
+  assert.equal(p.session['block:1'],undefined);
+});
+
+test('The dashboard reuses a large list only until its revision changes', async t => {
+  const p = await profile(t);
+  await p.send(policy([rule],'',[host]));
+  const first = await getState();
+  await p.send(start());
+  const second = await getState(first);
+  assert.equal(second.blocking,first.blocking);
+  assert.ok(second.focus.active);
+  await p.send(policy([],p.local.blockRevision));
+  const latest = await getState(second);
+  assert.notEqual(latest.blocking,second.blocking);
+  assert.deepEqual(latest.blocking,{rules:[],allow:[]});
 });

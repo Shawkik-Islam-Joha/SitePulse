@@ -10,7 +10,7 @@ import { getState } from '../shared/storage.js';
 import { addDays, formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
 import { applyCommand, commit, fullRead, prepare, readWorkingSet, writes } from './database.js';
 import { activate, anomalies, checkpoint, endVisit, prune } from './records.js';
-import { blockAction, enforce, evaluate, forgetBlock, logIssue, purgeBlocks, schedule, websiteHit } from './limits.js';
+import { blockAction, enforce, evaluate, forgetAfterNavigation, forgetBlock, logIssue, purgeBlocks, schedule, websiteHit } from './limits.js';
 const session = chrome.storage.session;
 let ready = false;
 let queue = Promise.resolve();
@@ -451,12 +451,15 @@ async function handle(m, sender, now) {
 }
 
 // MV3 requires listeners to be registered during initial script evaluation.
-function event(reason, closedId) {
+function event(reason, affectedTabId) {
   const now = Date.now();
   return serialize(async () => {
     try {
       await initialize();
-      if (closedId !== undefined) await forgetBlock(closedId);
+      if (affectedTabId !== undefined) {
+        if (reason === 'tab-update') await forgetAfterNavigation(affectedTabId);
+        else await forgetBlock(affectedTabId);
+      }
       if (reason === 'startup' || reason === 'installed') await ensureHeartbeat();
       return await sync(reason, now);
     } catch (error) {
@@ -483,7 +486,7 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
   if (tab.active && ['url', 'audible', 'mutedInfo', 'discarded', 'status'].some(k => Object.hasOwn(change, k))) {
     return event('tab-update', leftBlock ? id : undefined);
   }
-  if (leftBlock) return serialize(() => forgetBlock(id)).catch(() => {});
+  if (leftBlock) return serialize(() => forgetAfterNavigation(id)).catch(() => {});
 });
 chrome.windows.onFocusChanged.addListener(() => event('focus'));
 chrome.idle.onStateChanged.addListener(state => event('idle-' + state));

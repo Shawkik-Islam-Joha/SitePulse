@@ -510,10 +510,22 @@ try {
   assert.equal((await saved()).settings.trackingEnabled,false);
   assert.deepEqual(errors,[]);
   console.log('PASS privacy, masked PNG, reset and zero uncaught errors');
-  if (edge) console.log('PASS six Edge store screenshots');
+  if (edge) console.log('PASS Edge dashboard and blocking screenshots');
 } catch (err) {
   for(const p of context.pages()) {
     if (p.url().startsWith('edge://extensions') || p.url().startsWith('chrome-extension://')) {
+      if (p.url().includes('/src/blocked/')) {
+        // Diagnostic flags only. Do not write session tokens or destinations to CI.
+        console.log('Redirect state', await p.evaluate(async()=>{
+          const tab = await chrome.tabs.getCurrent();
+          const key = 'block:' + tab.id;
+          const rec = (await chrome.storage.session.get(key))[key];
+          const token = location.hash.slice(1);
+          const reply = await chrome.runtime.sendMessage({type:'GET_BLOCK',token});
+          return {receipt:Boolean(rec),matches:rec?.token===token,active:tab.url===location.href,
+            reply:reply.ok,reason:reply.reason,expired:reply.expired};
+        }).catch(()=>null));
+      }
       console.log('Errors:',errors,(await p.locator('[role=alert],.snackbar').allTextContents().catch(()=>[])).slice(-4));
       console.log('Visible controls:',(await p.locator('body').innerText({timeout:2000}).catch(()=>'' )).slice(0,460));
     }

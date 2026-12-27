@@ -18,6 +18,17 @@ export async function websiteHit(s, host, now) {
   return match;
 }
 export const forgetBlock = id => chrome.storage.session.remove(blockKey(id));
+// A queued update for a redirect chain can run after a newer interstitial
+// has already taken over this tab. Keep its receipt until the tab leaves.
+export async function forgetAfterNavigation(id) {
+  const key = blockKey(id);
+  const receipt = (await chrome.storage.session.get(key))[key];
+  if (!receipt) return;
+  const expected = pausePage + '#' + receipt.token;
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  if (tab?.url !== expected && tab?.pendingUrl !== expected) await forgetBlock(id);
+}
+
 export function logIssue(s, scope, message) {
   // Stable, non-sensitive error summaries only. Avoid logging tab objects, URLs or file contents.
   s.diagnostics.errors = [...s.diagnostics.errors, {
