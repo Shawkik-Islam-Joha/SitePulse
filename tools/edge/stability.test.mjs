@@ -500,3 +500,27 @@ test('The dashboard reuses a large list only until its revision changes', async 
   assert.notEqual(latest.blocking,second.blocking);
   assert.deepEqual(latest.blocking,{rules:[],allow:[]});
 });
+
+test('One alarm ends website breaks in order even when the active tab never changes', async t => {
+  const p = await profile(t);
+  const alarm = 'sitepulse-website-break';
+  await p.send(policy([{...rule,domains:[host,'second.test']}]));
+  const first = await p.block('SNOOZE_LIMIT');
+  assert.equal(p.alarms.get(alarm).scheduledTime,noon+300000);
+  p.advance(60000);
+  p.tab.url = 'https://second.test/';
+  await p.flush();
+  const second = await p.block('SNOOZE_LIMIT');
+  assert.equal(p.alarms.get(alarm).scheduledTime,noon+300000);
+  p.tab.url = first.target;
+  p.advance(240000);
+  await chrome.alarms.onAlarm.fire({name:alarm});
+  assert.match(p.tab.url,interstitial);
+  assert.equal(p.alarms.get(alarm).scheduledTime,noon+360000);
+  p.tab.url = second.target;
+  p.advance(60000);
+  await chrome.alarms.onAlarm.fire({name:alarm});
+  assert.match(p.tab.url,interstitial);
+  assert.equal(p.alarms.has(alarm),false);
+  assert.equal(Object.keys(p.session).filter(k=>k.startsWith('web-break:')).length,0);
+});

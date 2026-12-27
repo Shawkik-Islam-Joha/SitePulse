@@ -6,6 +6,23 @@ import { idsOf } from './records.js';
 const pausePage = chrome.runtime.getURL('src/blocked/blocked.html');
 const blockKey = id => 'block:' + id;
 const breakKey = host => 'web-break:' + host;
+export const BREAK_ALARM = 'sitepulse-website-break';
+
+// One alarm for all sites. Never expose a domain in an alarm name. If an
+// alarm is lost, the heartbeat rechecks the deadline and repairs the wake.
+async function syncBreakAlarm(next, adding = false) {
+  try {
+    const alarm = await chrome.alarms.get(BREAK_ALARM);
+    if (!Number.isFinite(next)) {
+      if (alarm) await chrome.alarms.clear(BREAK_ALARM);
+      return;
+    }
+    if (adding && alarm?.scheduledTime > Date.now() && alarm.scheduledTime <= next) return;
+    if (alarm?.scheduledTime !== next) await chrome.alarms.create(BREAK_ALARM, {when:next});
+  } catch {
+    // Never extend or discard a saved exception on an alarm API failure.
+  }
+}
 
 // Five-minute exceptions stay in browser session storage. A changed rule,
 // newly active schedule or new focus session must not inherit one.
@@ -40,8 +57,14 @@ export function logIssue(s, scope, message) {
 
 export async function purgeBlocks(now, all = false, domain = null, keepTab = null) {
   const values = await chrome.storage.session.get(null);
+  let nextBreak = Infinity;
   const remove = Object.keys(values).filter(k => {
-    if (k.startsWith('web-break:')) return all || values[k]?.until <= now || k === breakKey(domain);
+    if (k.startsWith('web-break:')) {
+      const until = values[k]?.until;
+      if (all || !Number.isSafeInteger(until) || until <= now || until > now+300000 || k === breakKey(domain)) return true;
+      nextBreak = Math.min(nextBreak, until);
+      return false;
+    }
     if (!k.startsWith('block:') || k === blockKey(keepTab)) return false;
     return all || (domain && values[k]?.domain === domain) ||
       (!values[k]?.web && values[k]?.day !== getDayKey(now));
@@ -51,6 +74,7 @@ export async function purgeBlocks(now, all = false, domain = null, keepTab = nul
     remove.push('retentionReview');
   }
   if (remove.length) await chrome.storage.session.remove(remove);
+  await syncBreakAlarm(nextBreak);
 }
 
 async function notify(s, key, title, message) {
@@ -218,6 +242,7 @@ export async function blockAction(s, m, sender, now) {
       if (web) {
         const until = Math.min(now + 300000, web.until ?? Infinity);
         await chrome.storage.session.set({[breakKey(rec.domain)]:{scope:web.scope, until}});
+        await syncBreakAlarm(until, true);
       } else {
         const midnight = new Date(now);
         midnight.setHours(24, 0, 0, 0);

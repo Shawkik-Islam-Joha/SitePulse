@@ -71,7 +71,9 @@ export function renderFocusView(root, ctx) {
   }
   const detail = (label, value) => el('div', null, el('strong', {className:'tabular'}, String(value)),
     el('span', {className:'focus-copy'}, label));
-  const rulesText = focusRules.length ? focusRules.length + ' enabled for focus sessions' : 'No focus rules yet';
+  const rulesText = focusRules.length
+    ? focusRules.length + (focusRules.length === 1 ? ' focus rule enabled' : ' focus rules enabled')
+    : 'No focus rules enabled';
   const summary = el('div', {className:'focus-side'},
     el('section', {className:'m3-card focus-panel'},
       el('h2', {className:'focus-title'}, createIcon('check_circle',21),'Completed today'),

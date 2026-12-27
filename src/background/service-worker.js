@@ -10,7 +10,7 @@ import { getState } from '../shared/storage.js';
 import { addDays, formatDuration, getDayKey, isDomainExcluded, normalizeUrl } from '../shared/utils.js';
 import { applyCommand, commit, fullRead, prepare, readWorkingSet, writes } from './database.js';
 import { activate, anomalies, checkpoint, endVisit, prune } from './records.js';
-import { blockAction, enforce, evaluate, forgetAfterNavigation, forgetBlock, logIssue, purgeBlocks, schedule, websiteHit } from './limits.js';
+import { BREAK_ALARM, blockAction, enforce, evaluate, forgetAfterNavigation, forgetBlock, logIssue, purgeBlocks, schedule, websiteHit } from './limits.js';
 const session = chrome.storage.session;
 let ready = false;
 let queue = Promise.resolve();
@@ -336,7 +336,7 @@ async function sync(reason, now, msg = null) {
   }
   if (!cleared && finished && state.settings.notificationsEnabled) await notifyFocus(finished, now);
   if (notify) await notifyBackup();
-  if (fresh || reason === 'heartbeat' || all) {
+  if (fresh || reason === 'heartbeat' || reason === 'break-end' || all) {
     await purgeBlocks(now, cleared, msg?.type === 'FORGET_SITE' ? msg.domain : null, current.hit && tab?.id);
   }
   if (invalidateClock) await session.remove('fault');
@@ -493,6 +493,7 @@ chrome.idle.onStateChanged.addListener(state => event('idle-' + state));
 chrome.alarms.onAlarm.addListener(({
   name
 }) => {
+  if (name === BREAK_ALARM) return event('break-end');
   if (name === FOCUS_ALARM) return event('focus-end');
   if (name === SCHEDULE_ALARM) return event('schedule');
   if (name === PAUSE_ALARM) return event('resume');

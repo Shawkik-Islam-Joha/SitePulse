@@ -173,7 +173,7 @@ export function renderBlockingView(root, ctx) {
   const add = () => edit(ctx);
   const list = el('section',{className:'m3-card blocking-list','aria-label':'Blocking rules'});
   const search = el('input',{className:'m3-input m3-input-sm', type:'search',
-    'aria-label':'Search blocking rules',placeholder:'Search sites or categories'});
+    'aria-label':'Search blocking rules',placeholder:'Search rules'});
   function renderRows() {
     const q = search.value.trim().toLowerCase();
     const matches = rules.filter(rule => !q || (rule.domains ? rule.domains.some(d=>d.includes(q)) :

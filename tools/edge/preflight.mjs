@@ -447,6 +447,45 @@ try {
   await button(editRule,'Save rule').click();
   await view.getByText(/22:00–02:00 the next day/).waitFor();
   assert.deepEqual((await saved()).blocking.rules[0].days,[1,2,3,4,5]);
+  // Round-trip the domain list and check a website exception independently
+  // of tracking consent. All destinations remain inside this test server.
+  const [domainFile] = await Promise.all([
+    view.waitForEvent('download'), button(view,'Export domains for 127.0.0.1').click()
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(await domainFile.path(),'utf8')),['127.0.0.1']);
+  const changeExceptions = async value => {
+    await button(view,'Edit allowlist').click();
+    const edit = view.getByRole('dialog',{name:'Edit allowlist'});
+    await edit.getByRole('textbox',{name:'Allowed domains'}).fill(value);
+    await button(edit,'Save allowlist').click();
+    await edit.waitFor({state:'detached'});
+    await view.getByText('Allowlist · '+Number(Boolean(value)),{exact:true}).waitFor();
+  };
+  await changeExceptions('127.0.0.1');
+  await button(view,'Edit rule for 127.0.0.1').click();
+  await editRule.getByRole('combobox',{name:'When'}).selectOption('always');
+  await editRule.getByRole('checkbox',{name:/Strict mode/}).uncheck();
+  await button(editRule,'Save rule').click();
+  await editRule.waitFor({state:'detached'});
+  await view.locator('.blocking-row').getByText('Always',{exact:true}).waitFor();
+  const allowedTab = await context.newPage();
+  await allowedTab.bringToFront();
+  await allowedTab.goto(localSite+'allowed');
+  const flushTab = () => view.evaluate(()=>chrome.runtime.sendMessage({type:'FLUSH_NOW'}));
+  assert.ok((await flushTab()).ok);
+  assert.equal(allowedTab.url(),localSite+'allowed');
+  await view.bringToFront();
+  await changeExceptions('');
+  await allowedTab.bringToFront();
+  await allowedTab.waitForURL(base+'/src/blocked/blocked.html#*');
+  await button(allowedTab,'Allow 5 minutes').click();
+  await allowedTab.waitForURL(localSite);
+  assert.ok((await flushTab()).ok);
+  assert.equal(allowedTab.url(),localSite);
+  assert.equal((await saved()).activeSession,null);
+  await allowedTab.close();
+  await view.bringToFront();
+  console.log('PASS domain export, allowlist priority, always-on blocking and five-minute website break');
   await button(view,'Delete rule for 127.0.0.1').click();
   await button(view.getByRole('dialog'),'Delete').click();
   await button(view,'Add websites').waitFor();
